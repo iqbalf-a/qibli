@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -65,7 +64,7 @@ const List<_BellOption> _bellOptions = [
   _BellOption(
     value: BellMode.notif,
     label: 'Notification',
-    desc: 'Silent alert only',
+    desc: 'Alert with default sound',
     icon: Icons.notifications_outlined,
   ),
   _BellOption(
@@ -127,12 +126,13 @@ class _PrayerScreenState extends State<PrayerScreen> {
   late DateTime _selectedDate;
   String? _openBellModalKey;
   bool _isRefreshing = false;
-  bool _isAdhanPlaying = false;
-  DateTime? _lastAdhanTrigger;
 
-  final AudioPlayer _audioPlayer = AudioPlayer();
+  int? _testNotifCountdown;
+  int? _testAdhanCountdown;
+
   Timer? _clockTimer;
-  Timer? _adhanStopTimer;
+  Timer? _testNotifTimer;
+  Timer? _testAdhanTimer;
 
   static DateTime _todayMidnight() {
     final now = DateTime.now();
@@ -155,7 +155,6 @@ class _PrayerScreenState extends State<PrayerScreen> {
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() => _now = DateTime.now());
-      _checkAdhanTrigger();
     });
     _fetchLocation();
     // Reschedule notifications when settings change (bell, sound, toggle).
@@ -176,8 +175,8 @@ class _PrayerScreenState extends State<PrayerScreen> {
   void dispose() {
     context.read<SettingsProvider>().removeListener(_onSettingsChanged);
     _clockTimer?.cancel();
-    _adhanStopTimer?.cancel();
-    _audioPlayer.dispose();
+    _testNotifTimer?.cancel();
+    _testAdhanTimer?.cancel();
     super.dispose();
   }
 
@@ -285,67 +284,6 @@ class _PrayerScreenState extends State<PrayerScreen> {
     setState(() => _selectedDayPrayerData = data);
   }
 
-  // ─── Adhan playback ───────────────────────────────────────────────────────
-
-  void _stopAdhan() {
-    _adhanStopTimer?.cancel();
-    _audioPlayer.stop();
-    if (mounted) setState(() => _isAdhanPlaying = false);
-  }
-
-  Future<void> _playAdhan(String soundKey) async {
-    if (_isAdhanPlaying) return;
-    final sound = adhanSounds.firstWhere(
-      (s) => s['key'] == soundKey,
-      orElse: () => adhanSounds.first,
-    );
-    setState(() => _isAdhanPlaying = true);
-    await _audioPlayer.setAudioContext(
-      AudioContext(
-        android: AudioContextAndroid(
-          usageType: AndroidUsageType.alarm,
-          contentType: AndroidContentType.music,
-          audioFocus: AndroidAudioFocus.gainTransient,
-          isSpeakerphoneOn: false,
-          stayAwake: false,
-        ),
-      ),
-    );
-    await _audioPlayer.play(AssetSource(sound['file']!));
-    if (!mounted) return;
-    _adhanStopTimer = Timer(const Duration(minutes: 5), _stopAdhan);
-  }
-
-  /// Called every second from the clock timer. Triggers in-app adhan playback
-  /// when the current time matches a prayer time (within a 1-second window) and
-  /// the prayer is configured for adhan mode.
-  void _checkAdhanTrigger() {
-    if (_isAdhanPlaying) return;
-    final last = _lastAdhanTrigger;
-    if (last != null && DateTime.now().difference(last).inMinutes < 5) return;
-    final settings = context.read<SettingsProvider>();
-    if (!settings.notificationsEnabled) return;
-
-    final todayData = _todayPrayerData;
-    if (todayData == null) return;
-
-    const prayerKeys = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
-    for (final key in prayerKeys) {
-      final mode = settings.bellState[key] ?? BellMode.notif;
-      if (mode != BellMode.adhan) continue;
-
-      final prayerTime = getPrayerTime(todayData, key);
-      if (prayerTime == null) continue;
-
-      final diff = DateTime.now().difference(prayerTime).inSeconds.abs();
-      if (diff <= 1) {
-        _lastAdhanTrigger = DateTime.now();
-        _playAdhan(settings.adhanSound);
-        break;
-      }
-    }
-  }
-
   // ─── Notification scheduling ──────────────────────────────────────────────
 
   Future<void> _scheduleNotifications() async {
@@ -378,6 +316,92 @@ class _PrayerScreenState extends State<PrayerScreen> {
       bellState: settings.bellState,
       notificationsEnabled: settings.notificationsEnabled,
       adhanSound: settings.adhanSound,
+    );
+  }
+
+  // ─── Test notification helpers ────────────────────────────────────────────
+
+  void _runTestNotif() {
+    _testNotifTimer?.cancel();
+    setState(() => _testNotifCountdown = 5);
+    NotificationService.fireTestNotification(delaySeconds: 5);
+    _testNotifTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) { t.cancel(); return; }
+      final next = (_testNotifCountdown ?? 0) - 1;
+      if (next <= 0) {
+        t.cancel();
+        setState(() => _testNotifCountdown = null);
+      } else {
+        setState(() => _testNotifCountdown = next);
+      }
+    });
+  }
+
+  void _runTestAdhan() {
+    _testAdhanTimer?.cancel();
+    setState(() => _testAdhanCountdown = 5);
+    final adhanSound = context.read<SettingsProvider>().adhanSound;
+    NotificationService.fireTestAdhan(delaySeconds: 5, adhanSound: adhanSound);
+    _testAdhanTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) { t.cancel(); return; }
+      final next = (_testAdhanCountdown ?? 0) - 1;
+      if (next <= 0) {
+        t.cancel();
+        setState(() => _testAdhanCountdown = null);
+      } else {
+        setState(() => _testAdhanCountdown = next);
+      }
+    });
+  }
+
+  Widget _buildTestRow({
+    required AppTheme appTheme,
+    required String label,
+    required int? countdown,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: countdown != null ? null : onTap,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 4),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: 14,
+        ),
+        decoration: BoxDecoration(
+          color: appTheme.bg2,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: appTheme.line),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.notifications_active_outlined,
+              size: 18,
+              color: countdown != null ? appTheme.accent : appTheme.textMute,
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Text(
+                label,
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: appTheme.textDim,
+                ),
+              ),
+            ),
+            Text(
+              countdown != null ? '${countdown}s...' : 'Tap',
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: countdown != null ? appTheme.accent : appTheme.textMute,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -464,7 +488,6 @@ class _PrayerScreenState extends State<PrayerScreen> {
                   _buildWindowBadge(appTheme, currentWindowLabel),
                   const SizedBox(height: AppSpacing.sm),
                 ],
-                if (_isAdhanPlaying) _buildAdhanBanner(appTheme),
                 Expanded(
                   child: _buildPrayerList(appTheme, bellState, nextPrayer.entry),
                 ),
@@ -733,34 +756,6 @@ class _PrayerScreenState extends State<PrayerScreen> {
     );
   }
 
-  Widget _buildAdhanBanner(AppTheme appTheme) {
-    return GestureDetector(
-      onTap: _stopAdhan,
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.sm),
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 10),
-        decoration: BoxDecoration(
-          color: appTheme.rowActiveBg,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: appTheme.accentGlow),
-        ),
-        child: Row(
-          children: [
-            Icon(Icons.volume_up, size: 16, color: appTheme.accent),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'Adhan playing — tap to stop',
-                style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w500, color: appTheme.accent),
-              ),
-            ),
-            Icon(Icons.close, size: 16, color: appTheme.textMute),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildPrayerList(
     AppTheme appTheme,
     Map<String, BellMode> bellState,
@@ -768,8 +763,24 @@ class _PrayerScreenState extends State<PrayerScreen> {
   ) {
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.xl),
-      itemCount: _prayerEntries.length,
+      itemCount: _prayerEntries.length + 2,
       itemBuilder: (context, index) {
+        if (index == _prayerEntries.length) {
+          return _buildTestRow(
+            appTheme: appTheme,
+            label: 'Test Notification (5s)',
+            countdown: _testNotifCountdown,
+            onTap: _runTestNotif,
+          );
+        }
+        if (index == _prayerEntries.length + 1) {
+          return _buildTestRow(
+            appTheme: appTheme,
+            label: 'Test Adhan (5s)',
+            countdown: _testAdhanCountdown,
+            onTap: _runTestAdhan,
+          );
+        }
         final prayerEntry = _prayerEntries[index];
         final prayerTime = getPrayerTime(_selectedDayPrayerData, prayerEntry.key);
         final isNext = _isViewingToday && nextEntry?.key == prayerEntry.key;

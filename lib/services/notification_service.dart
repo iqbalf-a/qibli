@@ -1,8 +1,12 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest.dart' as tz_data;
 
 import '../providers/settings_provider.dart';
+
+@pragma('vm:entry-point')
+void _onBackgroundNotificationResponse(NotificationResponse details) {}
 
 class NotificationService {
   static final FlutterLocalNotificationsPlugin _plugin =
@@ -40,7 +44,11 @@ class NotificationService {
 
     const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
     const initSettings = InitializationSettings(android: androidSettings);
-    await _plugin.initialize(initSettings);
+    await _plugin.initialize(
+      initSettings,
+      onDidReceiveNotificationResponse: (details) {},
+      onDidReceiveBackgroundNotificationResponse: _onBackgroundNotificationResponse,
+    );
 
     // Standard notification sound channel.
     const soundChannel = AndroidNotificationChannel(
@@ -77,6 +85,28 @@ class NotificationService {
         ?.createNotificationChannel(adhanChannel);
   }
 
+  /// Adhan notification details. The Stop action cancels the notification,
+  /// which makes Android stop the (multi-minute) channel sound.
+  static AndroidNotificationDetails _adhanDetails(String soundKey) {
+    final rawFile = _adhanRawFiles[soundKey] ?? 'adhan_madinah';
+    return AndroidNotificationDetails(
+      '${_channelAdhanId}_$soundKey',
+      'Prayer Adhan',
+      channelDescription: 'Prayer time notifications with adhan sound',
+      importance: Importance.high,
+      priority: Priority.high,
+      playSound: true,
+      sound: RawResourceAndroidNotificationSound(rawFile),
+      actions: const [
+        AndroidNotificationAction(
+          'stop_adhan',
+          'Stop',
+          cancelNotification: true,
+        ),
+      ],
+    );
+  }
+
   static Future<bool> _canScheduleExactAlarms() async {
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
@@ -95,7 +125,6 @@ class NotificationService {
 
     if (!notificationsEnabled) return;
 
-    final rawFile = _adhanRawFiles[adhanSound] ?? 'adhan_madinah';
     await _ensureAdhanChannel(adhanSound);
 
     final canExact = await _canScheduleExactAlarms();
@@ -123,7 +152,6 @@ class NotificationService {
           scheduledTime: prayerTime,
           mode: mode,
           adhanSoundKey: adhanSound,
-          adhanRawFile: rawFile,
           scheduleMode: scheduleMode,
         );
       }
@@ -136,7 +164,6 @@ class NotificationService {
     required DateTime scheduledTime,
     required BellMode mode,
     required String adhanSoundKey,
-    required String adhanRawFile,
     required AndroidScheduleMode scheduleMode,
   }) async {
     final tzTime = tz.TZDateTime.from(scheduledTime, tz.local);
@@ -144,15 +171,7 @@ class NotificationService {
     final AndroidNotificationDetails androidDetails;
 
     if (mode == BellMode.adhan) {
-      androidDetails = AndroidNotificationDetails(
-        '${_channelAdhanId}_$adhanSoundKey',
-        'Prayer Adhan',
-        channelDescription: 'Prayer time notifications with adhan sound',
-        importance: Importance.high,
-        priority: Priority.high,
-        playSound: true,
-        sound: RawResourceAndroidNotificationSound(adhanRawFile),
-      );
+      androidDetails = _adhanDetails(adhanSoundKey);
     } else {
       androidDetails = const AndroidNotificationDetails(
         _channelSoundId,
@@ -182,13 +201,82 @@ class NotificationService {
     await _plugin.cancelAll();
   }
 
-  /// Request notification permission on Android 13+.
+  /// Schedule a test notification N seconds from now.
+  static Future<void> fireTestNotification({int delaySeconds = 5}) async {
+    final tzTime = tz.TZDateTime.from(
+      DateTime.now().add(Duration(seconds: delaySeconds)),
+      tz.local,
+    );
+    final canExact = await _canScheduleExactAlarms();
+    final scheduleMode = canExact
+        ? AndroidScheduleMode.exactAllowWhileIdle
+        : AndroidScheduleMode.inexact;
+    await _plugin.zonedSchedule(
+      990,
+      'Test Notification',
+      'Notification test fired successfully',
+      tzTime,
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          _channelSoundId,
+          'Prayer Time',
+          channelDescription: 'Prayer time notifications with default sound',
+          importance: Importance.high,
+          priority: Priority.high,
+          playSound: true,
+        ),
+      ),
+      androidScheduleMode: scheduleMode,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
+    );
+  }
+
+  /// Schedule a test adhan notification N seconds from now.
+  static Future<void> fireTestAdhan({
+    int delaySeconds = 5,
+    required String adhanSound,
+  }) async {
+    await _ensureAdhanChannel(adhanSound);
+    final tzTime = tz.TZDateTime.from(
+      DateTime.now().add(Duration(seconds: delaySeconds)),
+      tz.local,
+    );
+    final canExact = await _canScheduleExactAlarms();
+    final scheduleMode = canExact
+        ? AndroidScheduleMode.exactAllowWhileIdle
+        : AndroidScheduleMode.inexact;
+    await _plugin.zonedSchedule(
+      991,
+      'Test Adhan',
+      'Adhan test fired successfully',
+      tzTime,
+      NotificationDetails(
+        android: _adhanDetails(adhanSound),
+      ),
+      androidScheduleMode: scheduleMode,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
+    );
+  }
+
+  /// Request notification permission (Android 13+) and, once, exact alarm
+  /// permission (Android 14+ denies it by default, so adhan would fire late).
   static Future<bool> requestPermission() async {
     final android = _plugin
         .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
     if (android == null) return false;
-    final granted = await android.requestNotificationsPermission();
-    return granted ?? false;
+    final granted = await android.requestNotificationsPermission() ?? false;
+
+    final prefs = await SharedPreferences.getInstance();
+    const askedKey = 'exact_alarm_asked';
+    if (granted &&
+        !(prefs.getBool(askedKey) ?? false) &&
+        !(await _canScheduleExactAlarms())) {
+      await prefs.setBool(askedKey, true);
+      await android.requestExactAlarmsPermission();
+    }
+    return granted;
   }
 }
