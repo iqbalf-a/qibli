@@ -30,4 +30,32 @@ void main() {
     final expected = gregorianToHijri(DateTime(2026, 10, 26));
     expect(oct25.hijriDate.day, expected.day);
   });
+
+  test('Hijri and Gregorian grids agree for every Hijri offset', () {
+    for (var offset = -2; offset <= 2; offset++) {
+      for (var month = 1; month <= 12; month++) {
+        final hijriCells = buildHijriGrid(1448, month, hijriOffset: offset)
+            .whereType<CalendarCell>();
+        for (final cell in hijriCells) {
+          final shown = gregorianToHijri(
+            addCalendarDays(cell.gregorianDate, offset),
+          );
+          expect(
+            (shown.year, shown.month, shown.day),
+            (cell.hijriDate.year, cell.hijriDate.month, cell.hijriDate.day),
+          );
+        }
+      }
+    }
+  });
+
+  test('Hijri grid starts on the weekday of its offset first day', () {
+    final cells = buildHijriGrid(1448, 9, hijriOffset: 1);
+    final first = cells.whereType<CalendarCell>().first;
+    expect(cells.indexOf(first), first.gregorianDate.weekday % 7);
+    expect(
+      first.gregorianDate,
+      addCalendarDays(hijriToGregorian(1448, 9, 1), -1),
+    );
+  });
 }

@@ -17,7 +17,8 @@ class CalendarScreen extends StatefulWidget {
 class _CalendarScreenState extends State<CalendarScreen>
     with SingleTickerProviderStateMixin {
   final DateTime _today = DateTime.now();
-  late final HijriDate _todayHijri;
+  HijriDate get _todayHijri =>
+      gregorianToHijri(addCalendarDays(_today, _hijriOffset));
 
   String _mode = 'gregorian'; // 'gregorian' | 'hijri'
 
@@ -40,7 +41,7 @@ class _CalendarScreenState extends State<CalendarScreen>
   @override
   void initState() {
     super.initState();
-    _todayHijri = gregorianToHijri(_today);
+    _hijriOffset = context.read<SettingsProvider>().hijriOffset;
     _gregorianYear  = _today.year;
     _gregorianMonth = _today.month;
     _hijriYear  = _todayHijri.year;
@@ -158,26 +159,50 @@ class _CalendarScreenState extends State<CalendarScreen>
       : _gregorianYear != _today.year || _gregorianMonth != _today.month;
 
   List<CalendarCell?> get _cells => _mode == 'hijri'
-      ? buildHijriGrid(_hijriYear, _hijriMonth)
-      : buildGregorianGrid(_gregorianYear, _gregorianMonth, hijriOffset: _hijriOffset);
+      ? buildHijriGrid(
+          _hijriYear,
+          _hijriMonth,
+          hijriOffset: _hijriOffset,
+        )
+      : buildGregorianGrid(
+          _gregorianYear,
+          _gregorianMonth,
+          hijriOffset: _hijriOffset,
+        );
 
   String get _monthTitle => _mode == 'hijri'
       ? '${hijriMonths[_hijriMonth - 1]} $_hijriYear'
       : '${gregMonths[_gregorianMonth - 1]} $_gregorianYear';
 
   String get _monthSubtitle => _mode == 'hijri'
-      ? hijriMonthRange(_hijriYear, _hijriMonth)
+      ? hijriMonthRange(
+          _hijriYear,
+          _hijriMonth,
+          hijriOffset: _hijriOffset,
+        )
       : _gregorianMonthHijriRange();
 
   String _gregorianMonthHijriRange() {
-    final startHijri = gregorianToHijri(DateTime(_gregorianYear, _gregorianMonth, 1));
     final lastDay = DateTime(_gregorianYear, _gregorianMonth + 1, 0).day;
-    final endHijri = gregorianToHijri(DateTime(_gregorianYear, _gregorianMonth, lastDay));
+    final startHijri = gregorianToHijri(
+      DateTime(_gregorianYear, _gregorianMonth, 1 + _hijriOffset),
+    );
+    final endHijri = gregorianToHijri(
+      DateTime(_gregorianYear, _gregorianMonth, lastDay + _hijriOffset),
+    );
     if (startHijri.month == endHijri.month) {
       return '${hijriMonths[startHijri.month - 1]} ${startHijri.year}';
     }
     return '${hijriMonths[startHijri.month - 1]} – ${hijriMonths[endHijri.month - 1]} ${endHijri.year}';
   }
+
+  DateTime _gregorianFor(int hijriMonth, int hijriDay) =>
+      hijriToGregorianWithOffset(
+        _hijriYear,
+        hijriMonth,
+        hijriDay,
+        hijriOffset: _hijriOffset,
+      );
 
   List<({HolidayInfo holiday, DateTime gregorianDate})> get _monthHolidays {
     final result = <({HolidayInfo holiday, DateTime gregorianDate})>[];
@@ -186,7 +211,7 @@ class _CalendarScreenState extends State<CalendarScreen>
         if (holiday.hijriMonth == _hijriMonth) {
           result.add((
             holiday: holiday,
-            gregorianDate: hijriToGregorian(_hijriYear, holiday.hijriMonth, holiday.hijriDay),
+            gregorianDate: _gregorianFor(holiday.hijriMonth, holiday.hijriDay),
           ));
         }
       }
@@ -211,7 +236,7 @@ class _CalendarScreenState extends State<CalendarScreen>
         if (notable.hijriMonth == _hijriMonth) {
           result.add((
             notable: notable,
-            gregorianDate: hijriToGregorian(_hijriYear, notable.hijriMonth, notable.hijriDay),
+            gregorianDate: _gregorianFor(notable.hijriMonth, notable.hijriDay),
           ));
         }
       }
@@ -225,7 +250,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                 hijriMonth: _hijriMonth, hijriDay: ayyamDay,
                 name: ayyamAlBid, desc: ayyamAlBidDesc,
               ),
-              gregorianDate: hijriToGregorian(_hijriYear, _hijriMonth, ayyamDay),
+              gregorianDate: _gregorianFor(_hijriMonth, ayyamDay),
             ));
           }
         }

@@ -204,16 +204,43 @@ class CalendarCell {
   });
 }
 
-List<CalendarCell?> buildHijriGrid(int hijriYear, int hijriMonth) {
+/// Gregorian date shown for a Hijri date when the user's [hijriOffset] is
+/// applied: the inverse of `gregorianToHijri(date + offset)`.
+DateTime hijriToGregorianWithOffset(
+  int hijriYear,
+  int hijriMonth,
+  int hijriDay, {
+  int hijriOffset = 0,
+}) =>
+    addCalendarDays(
+      hijriToGregorian(hijriYear, hijriMonth, hijriDay),
+      -hijriOffset,
+    );
+
+List<CalendarCell?> buildHijriGrid(
+  int hijriYear,
+  int hijriMonth, {
+  int hijriOffset = 0,
+}) {
   final totalDays = daysInHijriMonth(hijriYear, hijriMonth);
-  final firstGregorianDay = hijriToGregorian(hijriYear, hijriMonth, 1);
+  final firstGregorianDay = hijriToGregorianWithOffset(
+    hijriYear,
+    hijriMonth,
+    1,
+    hijriOffset: hijriOffset,
+  );
   final startDayOfWeek = firstGregorianDay.weekday % 7; // 0=Sunday
   final cells = <CalendarCell?>[];
   for (var index = 0; index < startDayOfWeek; index++) {
     cells.add(null);
   }
   for (var day = 1; day <= totalDays; day++) {
-    final gregorianDate = hijriToGregorian(hijriYear, hijriMonth, day);
+    final gregorianDate = hijriToGregorianWithOffset(
+      hijriYear,
+      hijriMonth,
+      day,
+      hijriOffset: hijriOffset,
+    );
     cells.add(CalendarCell(
       primaryNumber: day,
       subLabel: '${gregorianDate.day} ${gregShort[gregorianDate.month - 1]}',
@@ -250,10 +277,24 @@ List<CalendarCell?> buildGregorianGrid(int year, int month, {int hijriOffset = 0
   return cells;
 }
 
-String hijriMonthRange(int hijriYear, int hijriMonth) {
+String hijriMonthRange(
+  int hijriYear,
+  int hijriMonth, {
+  int hijriOffset = 0,
+}) {
   final totalDays = daysInHijriMonth(hijriYear, hijriMonth);
-  final startDate = hijriToGregorian(hijriYear, hijriMonth, 1);
-  final endDate = hijriToGregorian(hijriYear, hijriMonth, totalDays);
+  final startDate = hijriToGregorianWithOffset(
+    hijriYear,
+    hijriMonth,
+    1,
+    hijriOffset: hijriOffset,
+  );
+  final endDate = hijriToGregorianWithOffset(
+    hijriYear,
+    hijriMonth,
+    totalDays,
+    hijriOffset: hijriOffset,
+  );
   final startMonthLabel = gregShort[startDate.month - 1];
   final endMonthLabel = gregShort[endDate.month - 1];
   if (startDate.month == endDate.month) return '$startMonthLabel ${startDate.year}';
