@@ -1,5 +1,7 @@
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
@@ -25,6 +27,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   String? _previewingAdhanKey;
   final AudioPlayer _previewPlayer = AudioPlayer();
+  int _previewRequest = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _previewPlayer.onPlayerComplete.listen((_) {
+      if (mounted) setState(() => _previewingAdhanKey = null);
+    });
+  }
 
   @override
   void dispose() {
@@ -33,6 +44,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _stopPreview() {
+    _previewRequest++;
     _previewPlayer.stop();
     if (mounted) setState(() => _previewingAdhanKey = null);
   }
@@ -42,12 +54,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _stopPreview();
       return;
     }
-    _stopPreview();
-    await _previewPlayer.play(AssetSource(assetPath));
-    if (mounted) setState(() => _previewingAdhanKey = soundKey);
-    _previewPlayer.onPlayerComplete.first.then((_) {
-      if (mounted) setState(() => _previewingAdhanKey = null);
-    });
+    final request = ++_previewRequest;
+    setState(() => _previewingAdhanKey = soundKey);
+    try {
+      await _previewPlayer.stop();
+      if (!mounted || request != _previewRequest) return;
+      Source source;
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        const channel = MethodChannel('qibli/adhan');
+        final bytes = await channel.invokeMethod<Uint8List>('readSound', soundKey);
+        if (!mounted || request != _previewRequest) return;
+        if (bytes == null || bytes.isEmpty) {
+          throw StateError('Missing adhan audio for $soundKey');
+        }
+        source = BytesSource(bytes, mimeType: 'audio/mpeg');
+      } else {
+        source = AssetSource(assetPath);
+      }
+      await _previewPlayer.play(source);
+    } catch (error) {
+      if (!mounted || request != _previewRequest) return;
+      setState(() => _previewingAdhanKey = null);
+      debugPrint('Adhan preview failed: $error');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not play adhan preview')),
+      );
+    }
   }
 
   @override
