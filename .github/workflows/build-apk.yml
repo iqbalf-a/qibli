@@ -73,15 +73,22 @@ jobs:
           } > android/key.properties
           echo "SIGNING=release-signed (installs over the previous build)" >> "$GITHUB_ENV"
 
+      # One APK per CPU type keeps each download small: arm64 fits almost
+      # every current phone, armv7 covers older 32-bit ones.
       - name: Build APK
-        run: flutter build apk --release --build-number=${{ github.run_number }}
+        run: >-
+          flutter build apk --release --split-per-abi
+          --target-platform android-arm64,android-arm
+          --build-number=${{ github.run_number }}
 
-      - name: Name the APK
+      - name: Name the APKs
         run: |
           version=$(grep '^version:' pubspec.yaml | sed -E 's/version: *([^+]+).*/\1/')
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
-          cp build/app/outputs/flutter-apk/app-release.apk \
-            "qibli-$version-build${{ github.run_number }}.apk"
+          out=build/app/outputs/flutter-apk
+          name="qibli-$version-build${{ github.run_number }}"
+          cp "$out/app-arm64-v8a-release.apk" "$name-arm64.apk"
+          cp "$out/app-armeabi-v7a-release.apk" "$name-armv7.apk"
 
       - name: Publish pre-release
         uses: softprops/action-gh-release@v2
@@ -94,6 +101,9 @@ jobs:
           body: |
             Commit: ${{ github.sha }}
             Signing: ${{ env.SIGNING }}
+
+            Download the `-arm64` APK for almost any current phone; `-armv7`
+            is only for older 32-bit phones.
 
       - name: Clean up signing files
         if: always()
