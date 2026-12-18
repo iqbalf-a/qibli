@@ -48,14 +48,21 @@ double _getDistanceToMakkahKm(double userLatitude, double userLongitude) {
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
 class QiblaScreen extends StatefulWidget {
-  const QiblaScreen({super.key});
+  final bool isActive;
+  final Future<void>? permissionsReady;
+
+  const QiblaScreen({
+    super.key,
+    required this.isActive,
+    this.permissionsReady,
+  });
 
   @override
   State<QiblaScreen> createState() => _QiblaScreenState();
 }
 
 class _QiblaScreenState extends State<QiblaScreen>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   double? _latitude;
   double? _longitude;
   String _cityName = 'Locating...';
@@ -76,10 +83,12 @@ class _QiblaScreenState extends State<QiblaScreen>
   StreamSubscription<CompassEvent>? _compassSubscription;
   StreamSubscription<GyroscopeEvent>? _gyroscopeSubscription;
   Timer? _headingTextTimer;
-  Ticker? _animationTicker;
+  late final Ticker _animationTicker;
   DateTime? _lastTickTime;
 
-  bool _manualLocationMounted = false;
+  late final SettingsProvider _settings;
+  ManualLocation? _manualLocation;
+  bool _locationRequested = false;
 
   void _updateCachedCalculations() {
     if (_latitude != null && _longitude != null) {
@@ -104,8 +113,35 @@ class _QiblaScreenState extends State<QiblaScreen>
       duration: const Duration(milliseconds: 700),
     );
     _glowAnim = _glowCtrl;
+    _animationTicker = createTicker(_onAnimationTick);
+    _settings = context.read<SettingsProvider>();
+    _settings.addListener(_syncLocation);
+    WidgetsBinding.instance.addObserver(this);
+    _syncActivity();
+  }
+
+  @override
+  void didUpdateWidget(QiblaScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isActive != oldWidget.isActive) _syncActivity();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _syncActivity();
+  }
+
+  void _syncActivity() {
+    final active = widget.isActive &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    if (active == _animationTicker.isActive) return;
+    if (!active) {
+      _stopSensors();
+      return;
+    }
+    _syncLocation();
     _startSensors();
-    _fetchLocation();
+    _animationTicker.start();
     _headingTextTimer = Timer.periodic(const Duration(milliseconds: 50), (_) {
       final rounded = _lerpAngleDegrees.round();
       if (rounded != _displayedHeadingDegrees && mounted) {
@@ -125,23 +161,35 @@ class _QiblaScreenState extends State<QiblaScreen>
         }
       }
     });
-    _animationTicker = createTicker(_onAnimationTick)..start();
+  }
+
+  void _stopSensors() {
+    _headingTextTimer?.cancel();
+    _headingTextTimer = null;
+    _compassSubscription?.cancel();
+    _compassSubscription = null;
+    _gyroscopeSubscription?.cancel();
+    _gyroscopeSubscription = null;
+    _animationTicker.stop();
+    _lastTickTime = null;
+    _rawGyroZ = 0;
+    _filteredGyroZ = 0;
+    _headingTarget = null;
+    _glowCtrl.stop();
+    _glowCtrl.value = _prevIsAligned ? 1 : 0;
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _settings.removeListener(_syncLocation);
+    _stopSensors();
+    _animationTicker.dispose();
     _glowCtrl.dispose();
-    _compassSubscription?.cancel();
-    _gyroscopeSubscription?.cancel();
-    _headingTextTimer?.cancel();
-    _animationTicker?.dispose();
     super.dispose();
   }
 
   void _startSensors() {
-    _compassSubscription?.cancel();
-    _gyroscopeSubscription?.cancel();
-
     _compassSubscription = FlutterCompass.events?.listen((compassEvent) {
       final heading = compassEvent.heading ?? compassEvent.headingForCameraMode;
       if (heading != null) _headingTarget = heading;
@@ -192,34 +240,33 @@ class _QiblaScreenState extends State<QiblaScreen>
     _dialRotationDegrees -= totalDeltaDegrees;
   }
 
-  Future<void> _fetchLocation() async {
-    if (!mounted) return;
-    final settings = context.read<SettingsProvider>();
-
-    if (settings.manualLocation != null) {
-      final loc = settings.manualLocation!;
-      if (mounted) {
-        setState(() {
-          _latitude = loc.lat;
-          _longitude = loc.lng;
-          _cityName = '${loc.city}, ${loc.country}';
-          _updateCachedCalculations();
-        });
-      }
+  void _syncLocation() {
+    if (!widget.isActive) return;
+    final location = _settings.manualLocation;
+    if (_locationRequested && _manualLocation == location) return;
+    _locationRequested = true;
+    _manualLocation = location;
+    if (location == null) {
+      _fetchLocation();
       return;
     }
-
-    final result = await LocationService.fetchLocation();
-    if (!mounted) return;
-    if (result == null) {
-      setState(() => _cityName = 'Set location in Settings');
-      return;
-    }
-
     setState(() {
-      _latitude = result.lat;
-      _longitude = result.lng;
-      _cityName = result.cityName;
+      _latitude = location.lat;
+      _longitude = location.lng;
+      _cityName = '${location.city}, ${location.country}';
+      _updateCachedCalculations();
+    });
+  }
+
+  Future<void> _fetchLocation() async {
+    await widget.permissionsReady;
+    if (!mounted || _manualLocation != null) return;
+    final result = await LocationService.fetchLocation();
+    if (!mounted || _manualLocation != null) return;
+    setState(() {
+      _latitude = result?.lat;
+      _longitude = result?.lng;
+      _cityName = result?.cityName ?? 'Set location in Settings';
       _updateCachedCalculations();
     });
   }
@@ -227,27 +274,6 @@ class _QiblaScreenState extends State<QiblaScreen>
   @override
   Widget build(BuildContext context) {
     final appTheme = context.watch<ThemeProvider>().theme;
-    // Only rebuild when manualLocation changes (Task 2).
-    final manualLoc = context.select<SettingsProvider, ManualLocation?>(
-      (s) => s.manualLocation,
-    );
-
-    // Sync manual location changes.
-    if (!_manualLocationMounted) {
-      _manualLocationMounted = true;
-    } else if (manualLoc != null &&
-        (_latitude != manualLoc.lat || _longitude != manualLoc.lng)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        setState(() {
-          _latitude = manualLoc.lat;
-          _longitude = manualLoc.lng;
-          _cityName = '${manualLoc.city}, ${manualLoc.country}';
-          _updateCachedCalculations();
-        });
-      });
-    }
-
     // Use cached bearing/distance (Task 3).
     final double? qiblaBearing = _qiblaBearing;
     final double? distanceKm = _distanceKm;

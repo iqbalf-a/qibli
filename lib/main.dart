@@ -16,7 +16,6 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   await NotificationService.init();
-  await NotificationService.requestPermission();
   runApp(
     MultiProvider(
       providers: [
@@ -83,12 +82,17 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int _currentIndex = 0;
 
-  final List<Widget> _screens = const [
-    PrayerScreen(),
-    QiblaScreen(),
-    CalendarScreen(),
-    SettingsScreen(),
-  ];
+  late final Future<void> _permissionsReady = _requestPermissions();
+
+  Future<void> _requestPermissions() async {
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    try {
+      await NotificationService.requestPermission();
+    } catch (error) {
+      debugPrint('Notification permission request failed: $error');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -97,7 +101,15 @@ class _AppShellState extends State<AppShell> {
     return Scaffold(
       body: IndexedStack(
         index: _currentIndex,
-        children: _screens,
+        children: [
+          PrayerScreen(permissionsReady: _permissionsReady),
+          QiblaScreen(
+            isActive: _currentIndex == 1,
+            permissionsReady: _permissionsReady,
+          ),
+          const CalendarScreen(),
+          const SettingsScreen(),
+        ],
       ),
       bottomNavigationBar: _QibliTabBar(
         currentIndex: _currentIndex,

@@ -109,146 +109,179 @@ const _monthFullNames = ['', 'January', 'February', 'March', 'April', 'May', 'Ju
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
 class PrayerScreen extends StatefulWidget {
-  const PrayerScreen({super.key});
+  final Future<void>? permissionsReady;
+
+  const PrayerScreen({
+    super.key,
+    this.permissionsReady,
+  });
 
   @override
   State<PrayerScreen> createState() => _PrayerScreenState();
 }
 
-class _PrayerScreenState extends State<PrayerScreen> {
+class _PrayerScreenState extends State<PrayerScreen>
+    with WidgetsBindingObserver {
+  late final SettingsProvider _settings;
+  late String _calculationMethod;
+  late String _madhab;
+  ManualLocation? _manualLocation;
+  int _locationRequest = 0;
+
+  bool _scheduling = false;
+  bool _schedulePending = false;
+  late String _adhanSound;
+  late bool _notificationsEnabled;
+  late Map<String, BellMode> _bellState;
+
   double? _latitude;
   double? _longitude;
   String _cityName = 'Locating...';
   PrayerData? _selectedDayPrayerData;
   PrayerData? _todayPrayerData;
   PrayerData? _tomorrowPrayerData;
-  DateTime _now = DateTime.now();
+  final _clock = ValueNotifier(DateTime.now());
+  DateTime get _now => _clock.value;
+  Timer? _clockTimer;
   late DateTime _selectedDate;
   String? _openBellModalKey;
   bool _isRefreshing = false;
 
-  int? _testNotifCountdown;
-  int? _testAdhanCountdown;
+  bool get _isViewingToday => DateUtils.isSameDay(_selectedDate, _now);
 
-  Timer? _clockTimer;
-  Timer? _testNotifTimer;
-  Timer? _testAdhanTimer;
-
-  static DateTime _todayMidnight() {
-    final now = DateTime.now();
-    return DateTime(now.year, now.month, now.day);
-  }
-
-  bool get _isViewingToday {
-    final today = _todayMidnight();
-    return _selectedDate.year == today.year &&
-        _selectedDate.month == today.month &&
-        _selectedDate.day == today.day;
-  }
-
-  int get _dayOffset => _selectedDate.difference(_todayMidnight()).inDays;
+  int get _dayOffset =>
+      _selectedDate.difference(DateUtils.dateOnly(_now)).inDays;
 
   @override
   void initState() {
     super.initState();
-    _selectedDate = _todayMidnight();
-    _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
-      setState(() => _now = DateTime.now());
-    });
+    _selectedDate = DateUtils.dateOnly(_now);
+    _settings = context.read<SettingsProvider>();
+    _readSettings();
+    _settings.addListener(_onSettingsChanged);
+    WidgetsBinding.instance.addObserver(this);
+    _syncClock();
     _fetchLocation();
-    // Reschedule notifications when settings change (bell, sound, toggle).
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        context.read<SettingsProvider>().addListener(_onSettingsChanged);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _syncClock();
+  }
+
+  void _syncClock() {
+    _clockTimer?.cancel();
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    _tick();
+    _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+  }
+
+  void _tick() {
+    final previous = _now;
+    final now = DateTime.now();
+    _clock.value = now;
+    if (!DateUtils.isSameDay(previous, now)) {
+      if (DateUtils.isSameDay(_selectedDate, previous)) {
+        _selectedDate = DateUtils.dateOnly(now);
       }
-    });
+      _rebuildPrayerTimes();
+      return;
+    }
+    // The list and window badge only change at a prayer boundary.
+    for (final entry in _prayerEntries) {
+      final time = getPrayerTime(_todayPrayerData, entry.key);
+      if (time != null && time.isAfter(previous) != time.isAfter(now)) {
+        setState(() {});
+        break;
+      }
+    }
+  }
+
+  void _readSettings() {
+    _manualLocation = _settings.manualLocation;
+    _calculationMethod = _settings.calculationMethod;
+    _madhab = _settings.madhab;
+    _adhanSound = _settings.adhanSound;
+    _notificationsEnabled = _settings.notificationsEnabled;
+    _bellState = _settings.bellState;
   }
 
   void _onSettingsChanged() {
-    if (mounted && _todayPrayerData != null) {
-      _scheduleNotifications();
+    final locationChanged = _manualLocation != _settings.manualLocation;
+    final calculationChanged = _calculationMethod != _settings.calculationMethod ||
+        _madhab != _settings.madhab;
+    final alertsChanged = _adhanSound != _settings.adhanSound ||
+        _notificationsEnabled != _settings.notificationsEnabled ||
+        !mapEquals(_bellState, _settings.bellState);
+    _readSettings();
+
+    if (alertsChanged || calculationChanged) _schedulePending = true;
+    if (locationChanged) {
+      _fetchLocation();
+      return;
     }
+    if (calculationChanged) _rebuildPrayerTimes();
+    if (_schedulePending) _scheduleNotifications();
   }
 
   @override
   void dispose() {
-    context.read<SettingsProvider>().removeListener(_onSettingsChanged);
+    WidgetsBinding.instance.removeObserver(this);
+    _settings.removeListener(_onSettingsChanged);
     _clockTimer?.cancel();
-    _testNotifTimer?.cancel();
-    _testAdhanTimer?.cancel();
+    _clock.dispose();
     super.dispose();
   }
 
   // ─── Location & prayer time loading ──────────────────────────────────────
 
   Future<void> _fetchLocation() async {
-    if (!mounted) return;
-    setState(() => _isRefreshing = true);
-
-    final settings = context.read<SettingsProvider>();
-    if (settings.manualLocation != null) {
-      final loc = settings.manualLocation!;
-      if (mounted) {
-        setState(() {
-          _latitude = loc.lat;
-          _longitude = loc.lng;
-          _cityName = '${loc.city}, ${loc.country}';
-          _isRefreshing = false;
-        });
-        _rebuildPrayerTimes();
-      }
-      return;
+    final request = ++_locationRequest;
+    final manual = _manualLocation;
+    LocationResult? result;
+    if (manual == null) {
+      setState(() => _isRefreshing = true);
+      await widget.permissionsReady;
+      if (!mounted || request != _locationRequest) return;
+      result = await LocationService.fetchLocation();
+      if (!mounted || request != _locationRequest) return;
+    } else {
+      result = LocationResult(
+        lat: manual.lat,
+        lng: manual.lng,
+        cityName: '${manual.city}, ${manual.country}',
+      );
     }
 
-    final result = await LocationService.fetchLocation();
-    if (!mounted) return;
-    if (result == null) {
-      setState(() {
-        _cityName = 'Set location in Settings';
-        _isRefreshing = false;
-      });
-      return;
-    }
-
-    setState(() {
-      _latitude = result.lat;
-      _longitude = result.lng;
-      _cityName = result.cityName;
-      _isRefreshing = false;
-    });
+    final changed = _latitude != result?.lat || _longitude != result?.lng;
+    _latitude = result?.lat;
+    _longitude = result?.lng;
+    _cityName = result?.cityName ?? 'Set location in Settings';
+    _isRefreshing = false;
     _rebuildPrayerTimes();
+    if (changed || _schedulePending) _scheduleNotifications();
+  }
+
+  PrayerData? _timesFor(DateTime date) {
+    if (_latitude == null || _longitude == null) return null;
+    return buildPrayerTimes(
+      latitude: _latitude!,
+      longitude: _longitude!,
+      date: date,
+      calculationMethod: _calculationMethod,
+      madhab: _madhab,
+    );
   }
 
   void _rebuildPrayerTimes() {
-    if (_latitude == null || _longitude == null || !mounted) return;
-    final settings = context.read<SettingsProvider>();
-    final today = DateTime.now();
-    final tomorrow = today.add(const Duration(days: 1));
     setState(() {
-      _selectedDayPrayerData = buildPrayerTimes(
-        latitude: _latitude!,
-        longitude: _longitude!,
-        date: _selectedDate,
-        calculationMethod: settings.calculationMethod,
-        madhab: settings.madhab,
-      );
-      _todayPrayerData = buildPrayerTimes(
-        latitude: _latitude!,
-        longitude: _longitude!,
-        date: today,
-        calculationMethod: settings.calculationMethod,
-        madhab: settings.madhab,
-      );
-      _tomorrowPrayerData = buildPrayerTimes(
-        latitude: _latitude!,
-        longitude: _longitude!,
-        date: tomorrow,
-        calculationMethod: settings.calculationMethod,
-        madhab: settings.madhab,
-      );
+      _todayPrayerData = _timesFor(_now);
+      _tomorrowPrayerData = _timesFor(DateUtils.addDaysToDate(_now, 1));
+      _selectedDayPrayerData =
+          _isViewingToday ? _todayPrayerData : _timesFor(_selectedDate);
     });
-    _scheduleNotifications();
   }
 
   void _goToPreviousDay() {
@@ -264,144 +297,62 @@ class _PrayerScreenState extends State<PrayerScreen> {
   }
 
   void _goToToday() {
-    _selectedDate = _todayMidnight();
+    _selectedDate = DateUtils.dateOnly(_now);
     _rebuildSelectedDay();
   }
 
   void _rebuildSelectedDay() {
-    if (_latitude == null || _longitude == null) {
-      setState(() {});
-      return;
-    }
-    final settings = context.read<SettingsProvider>();
-    final data = buildPrayerTimes(
-      latitude: _latitude!,
-      longitude: _longitude!,
-      date: _selectedDate,
-      calculationMethod: settings.calculationMethod,
-      madhab: settings.madhab,
-    );
-    setState(() => _selectedDayPrayerData = data);
+    setState(() => _selectedDayPrayerData = _timesFor(_selectedDate));
   }
 
   // ─── Notification scheduling ──────────────────────────────────────────────
 
   Future<void> _scheduleNotifications() async {
-    if (_latitude == null || _longitude == null) return;
-    final settings = context.read<SettingsProvider>();
+    if (kIsWeb) {
+      _schedulePending = false;
+      return;
+    }
+    _schedulePending = true;
+    if (_scheduling) return;
+    _scheduling = true;
+    try {
+      await widget.permissionsReady;
+      // Coalesce changes during an in-flight schedule into one fresh pass.
+      while (mounted && _schedulePending) {
+        if (_isRefreshing && _notificationsEnabled) return;
+        _schedulePending = false;
+        try {
+          await _applySchedule();
+        } catch (error) {
+          debugPrint('Prayer scheduling failed: $error');
+        }
+      }
+    } finally {
+      _scheduling = false;
+    }
+  }
+
+  Future<void> _applySchedule() async {
+    if (!_notificationsEnabled || _todayPrayerData == null) {
+      await NotificationService.cancelAll();
+      return;
+    }
 
     const prayerKeys = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
     const scheduleDays = kReleaseMode ? 30 : 3;
     final today = DateTime.now();
-
     final dayTimesList = <Map<String, DateTime?>>[];
-    for (var dayOffset = 0; dayOffset < scheduleDays; dayOffset++) {
-      final date = today.add(Duration(days: dayOffset));
-      final prayerData = buildPrayerTimes(
-        latitude: _latitude!,
-        longitude: _longitude!,
-        date: date,
-        calculationMethod: settings.calculationMethod,
-        madhab: settings.madhab,
-      );
-      final Map<String, DateTime?> dayTimes = {};
-      for (final key in prayerKeys) {
-        dayTimes[key] = getPrayerTime(prayerData, key);
-      }
-      dayTimesList.add(dayTimes);
+    for (var offset = 0; offset < scheduleDays; offset++) {
+      final data = _timesFor(DateUtils.addDaysToDate(today, offset));
+      dayTimesList.add({
+        for (final key in prayerKeys) key: getPrayerTime(data, key),
+      });
     }
-
     await NotificationService.schedulePrayers(
       dayTimesList: dayTimesList,
-      bellState: settings.bellState,
-      notificationsEnabled: settings.notificationsEnabled,
-      adhanSound: settings.adhanSound,
-    );
-  }
-
-  // ─── Test notification helpers ────────────────────────────────────────────
-
-  void _runTestNotif() {
-    _testNotifTimer?.cancel();
-    setState(() => _testNotifCountdown = 5);
-    NotificationService.fireTestNotification(delaySeconds: 5);
-    _testNotifTimer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted) { t.cancel(); return; }
-      final next = (_testNotifCountdown ?? 0) - 1;
-      if (next <= 0) {
-        t.cancel();
-        setState(() => _testNotifCountdown = null);
-      } else {
-        setState(() => _testNotifCountdown = next);
-      }
-    });
-  }
-
-  void _runTestAdhan() {
-    _testAdhanTimer?.cancel();
-    setState(() => _testAdhanCountdown = 5);
-    final adhanSound = context.read<SettingsProvider>().adhanSound;
-    NotificationService.fireTestAdhan(delaySeconds: 5, adhanSound: adhanSound);
-    _testAdhanTimer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted) { t.cancel(); return; }
-      final next = (_testAdhanCountdown ?? 0) - 1;
-      if (next <= 0) {
-        t.cancel();
-        setState(() => _testAdhanCountdown = null);
-      } else {
-        setState(() => _testAdhanCountdown = next);
-      }
-    });
-  }
-
-  Widget _buildTestRow({
-    required AppTheme appTheme,
-    required String label,
-    required int? countdown,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: countdown != null ? null : onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 4),
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: 14,
-        ),
-        decoration: BoxDecoration(
-          color: appTheme.bg2,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: appTheme.line),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              Icons.notifications_active_outlined,
-              size: 18,
-              color: countdown != null ? appTheme.accent : appTheme.textMute,
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Text(
-                label,
-                style: GoogleFonts.inter(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: appTheme.textDim,
-                ),
-              ),
-            ),
-            Text(
-              countdown != null ? '${countdown}s...' : 'Tap',
-              style: GoogleFonts.inter(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: countdown != null ? appTheme.accent : appTheme.textMute,
-              ),
-            ),
-          ],
-        ),
-      ),
+      bellState: _bellState,
+      notificationsEnabled: _notificationsEnabled,
+      adhanSound: _adhanSound,
     );
   }
 
@@ -430,29 +381,6 @@ class _PrayerScreenState extends State<PrayerScreen> {
   @override
   Widget build(BuildContext context) {
     final appTheme = context.watch<ThemeProvider>().theme;
-    // Only rebuild when manualLocation changes — other settings are read via
-    // context.read() inside callbacks or _rebuildPrayerTimes().
-    final manualLoc = context.select<SettingsProvider, ManualLocation?>(
-      (s) => s.manualLocation,
-    );
-
-    // Sync manual location changes reactively.
-    if (manualLoc != null &&
-        (_latitude != manualLoc.lat || _longitude != manualLoc.lng)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        setState(() {
-          _latitude = manualLoc.lat;
-          _longitude = manualLoc.lng;
-          _cityName = '${manualLoc.city}, ${manualLoc.country}';
-        });
-        _rebuildPrayerTimes();
-      });
-    }
-
-    // Read bell state and hijriOffset without triggering a full rebuild on
-    // unrelated setting changes.
-    final settings = context.read<SettingsProvider>();
     final hijriOffset = context.select<SettingsProvider, int>(
       (s) => s.hijriOffset,
     );
@@ -460,9 +388,6 @@ class _PrayerScreenState extends State<PrayerScreen> {
       (s) => s.bellState,
     );
     final nextPrayer = _getNextPrayer();
-    final countdown = nextPrayer.time != null
-        ? nextPrayer.time!.difference(_now)
-        : Duration.zero;
     final currentWindowLabel = _isViewingToday
         ? getCurrentPrayerWindow(_todayPrayerData, _now)
         : null;
@@ -479,7 +404,6 @@ class _PrayerScreenState extends State<PrayerScreen> {
                   appTheme,
                   nextPrayer.entry,
                   nextPrayer.time,
-                  countdown,
                   hijriOffset,
                 ),
                 _buildDateNav(appTheme, hijriOffset),
@@ -505,7 +429,7 @@ class _PrayerScreenState extends State<PrayerScreen> {
                   currentValue: bellState[_openBellModalKey!] ?? BellMode.notif,
                   appTheme: appTheme,
                   onSelect: (value) {
-                    settings.updateBell(_openBellModalKey!, value);
+                    _settings.updateBell(_openBellModalKey!, value);
                     close();
                   },
                   onDismiss: close,
@@ -569,11 +493,8 @@ class _PrayerScreenState extends State<PrayerScreen> {
     AppTheme appTheme,
     _PrayerEntry? nextEntry,
     DateTime? nextTime,
-    Duration countdown,
     int hijriOffset,
   ) {
-    final clockLabel = '${_now.hour.toString().padLeft(2, '0')}:${_now.minute.toString().padLeft(2, '0')}';
-
     return Container(
       margin: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.md),
       decoration: BoxDecoration(
@@ -600,8 +521,9 @@ class _PrayerScreenState extends State<PrayerScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                clockLabel,
+              _LiveTime(
+                clock: _clock,
+                label: _formatTime,
                 style: GoogleFonts.inter(
                   fontSize: 44, fontWeight: FontWeight.w300,
                   color: appTheme.text, height: 1.1,
@@ -658,8 +580,11 @@ class _PrayerScreenState extends State<PrayerScreen> {
                       color: appTheme.accent, letterSpacing: 1,
                     ),
                   ),
-                  Text(
-                    _formatCountdown(countdown),
+                  _LiveTime(
+                    clock: _clock,
+                    label: (now) => _formatCountdown(
+                      nextTime?.difference(now) ?? Duration.zero,
+                    ),
                     style: GoogleFonts.nunito(
                       fontSize: 28, fontWeight: FontWeight.w600, color: appTheme.text,
                     ),
@@ -763,28 +688,30 @@ class _PrayerScreenState extends State<PrayerScreen> {
   ) {
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.xl),
-      itemCount: _prayerEntries.length + 2,
+      itemCount: _prayerEntries.length + (kDebugMode ? 2 : 0),
       itemBuilder: (context, index) {
-        if (index == _prayerEntries.length) {
-          return _buildTestRow(
+        if (kDebugMode && index >= _prayerEntries.length) {
+          final isAdhan = index == _prayerEntries.length + 1;
+          return _TestAlert(
+            clock: _clock,
             appTheme: appTheme,
-            label: 'Test Notification (5s)',
-            countdown: _testNotifCountdown,
-            onTap: _runTestNotif,
-          );
-        }
-        if (index == _prayerEntries.length + 1) {
-          return _buildTestRow(
-            appTheme: appTheme,
-            label: 'Test Adhan (5s)',
-            countdown: _testAdhanCountdown,
-            onTap: _runTestAdhan,
+            label: isAdhan ? 'Test Adhan (5s)' : 'Test Notification (5s)',
+            onTap: () {
+              if (isAdhan) {
+                NotificationService.fireTestAdhan(
+                  delaySeconds: 5,
+                  adhanSound: _adhanSound,
+                );
+              } else {
+                NotificationService.fireTestNotification(delaySeconds: 5);
+              }
+            },
           );
         }
         final prayerEntry = _prayerEntries[index];
         final prayerTime = getPrayerTime(_selectedDayPrayerData, prayerEntry.key);
         final isNext = _isViewingToday && nextEntry?.key == prayerEntry.key;
-        final isPassed = _isViewingToday && prayerTime != null && prayerTime.isBefore(_now);
+        final isPassed = _isViewingToday && prayerTime != null && !prayerTime.isAfter(_now);
         final currentBell = bellState[prayerEntry.key] ??
             (prayerEntry.noAlert ? BellMode.off : BellMode.notif);
 
@@ -885,6 +812,121 @@ class _PrayerScreenState extends State<PrayerScreen> {
       },
     );
   }
+}
+
+class _LiveTime extends StatelessWidget {
+  final ValueListenable<DateTime> clock;
+  final String Function(DateTime) label;
+  final TextStyle style;
+
+  const _LiveTime({
+    required this.clock,
+    required this.label,
+    required this.style,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<DateTime>(
+      valueListenable: clock,
+      builder: (context, now, child) => Text(
+        label(now),
+        style: style,
+      ),
+    );
+  }
+}
+
+class _TestAlert extends StatefulWidget {
+  final ValueListenable<DateTime> clock;
+  final AppTheme appTheme;
+  final String label;
+  final VoidCallback onTap;
+
+  const _TestAlert({
+    required this.clock,
+    required this.appTheme,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  State<_TestAlert> createState() => _TestAlertState();
+}
+
+class _TestAlertState extends State<_TestAlert> {
+  late DateTime _deadline;
+  int? _countdown;
+
+  void _startTest() {
+    _deadline = DateTime.now().add(const Duration(seconds: 5));
+    widget.clock.addListener(_updateCountdown);
+    setState(() => _countdown = 5);
+    widget.onTap();
+  }
+
+  void _updateCountdown() {
+    final remaining = _deadline.difference(widget.clock.value);
+    final seconds = (remaining.inMilliseconds / 1000).ceil();
+    if (seconds <= 0) widget.clock.removeListener(_updateCountdown);
+    setState(() => _countdown = seconds > 0 ? seconds : null);
+  }
+
+  @override
+  void dispose() {
+    widget.clock.removeListener(_updateCountdown);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final appTheme = widget.appTheme;
+    final countdown = _countdown;
+    return GestureDetector(
+      onTap: countdown == null ? _startTest : null,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 4),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: 14,
+        ),
+        decoration: BoxDecoration(
+          color: appTheme.bg2,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: appTheme.line),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.notifications_active_outlined,
+              size: 18,
+              color: countdown != null ? appTheme.accent : appTheme.textMute,
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Text(
+                widget.label,
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: appTheme.textDim,
+                ),
+              ),
+            ),
+            Text(
+              countdown != null ? '${countdown}s...' : 'Tap',
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: countdown != null ? appTheme.accent : appTheme.textMute,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
 }
 
 // ─── Bell bottom sheet modal ──────────────────────────────────────────────────

@@ -1,11 +1,20 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../constants/theme.dart';
 import '../providers/settings_provider.dart';
+
+List<ManualLocation> _parseCities(String rawJson) {
+  final cities = jsonDecode(rawJson) as List<dynamic>;
+  return cities
+      .cast<Map<String, dynamic>>()
+      .map(ManualLocation.fromJson)
+      .toList(growable: false);
+}
 
 class LocationPicker extends StatefulWidget {
   final AppTheme appTheme;
@@ -25,8 +34,8 @@ class LocationPicker extends StatefulWidget {
 
 class _LocationPickerState extends State<LocationPicker> {
   final TextEditingController _searchController = TextEditingController();
-  List<Map<String, dynamic>> _allCities = [];
-  List<Map<String, dynamic>> _filteredCities = [];
+  List<ManualLocation> _allCities = [];
+  List<ManualLocation> _filteredCities = [];
   bool _isLoading = true;
 
   @override
@@ -44,12 +53,13 @@ class _LocationPickerState extends State<LocationPicker> {
   Future<void> _loadCities() async {
     try {
       final rawJson = await rootBundle.loadString('assets/cities.json');
-      final List<dynamic> decoded = jsonDecode(rawJson) as List<dynamic>;
-      _allCities = decoded.cast<Map<String, dynamic>>();
-      setState(() => _isLoading = false);
-    } catch (_) {
-      setState(() => _isLoading = false);
+      _allCities = await compute(_parseCities, rawJson);
+    } catch (error) {
+      debugPrint('Unable to load cities: $error');
     }
+    if (!mounted) return;
+    _isLoading = false;
+    _onSearchChanged(_searchController.text);
   }
 
   void _onSearchChanged(String query) {
@@ -60,9 +70,8 @@ class _LocationPickerState extends State<LocationPicker> {
     }
     final results = _allCities
         .where((city) {
-          final cityName    = (city['city']    as String? ?? '').toLowerCase();
-          final countryName = (city['country'] as String? ?? '').toLowerCase();
-          return cityName.contains(trimmed) || countryName.contains(trimmed);
+          return city.city.toLowerCase().contains(trimmed) ||
+              city.country.toLowerCase().contains(trimmed);
         })
         .take(60)
         .toList();
@@ -193,18 +202,9 @@ class _LocationPickerState extends State<LocationPicker> {
                                 itemCount: _filteredCities.length,
                                 itemBuilder: (listContext, index) {
                                   final city = _filteredCities[index];
-                                  final cityName    = city['city']    as String? ?? '';
-                                  final countryName = city['country'] as String? ?? '';
-                                  final latitude    = (city['lat']    as num?)?.toDouble() ?? 0.0;
-                                  final longitude   = (city['lng']    as num?)?.toDouble() ?? 0.0;
 
                                   return GestureDetector(
-                                    onTap: () => widget.onSelect(ManualLocation(
-                                      city: cityName,
-                                      country: countryName,
-                                      lat: latitude,
-                                      lng: longitude,
-                                    )),
+                                    onTap: () => widget.onSelect(city),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
                                           horizontal: AppSpacing.md, vertical: 12),
@@ -224,14 +224,14 @@ class _LocationPickerState extends State<LocationPicker> {
                                               crossAxisAlignment: CrossAxisAlignment.start,
                                               children: [
                                                 Text(
-                                                  cityName,
+                                                  city.city,
                                                   style: GoogleFonts.inter(
                                                     fontSize: 14, fontWeight: FontWeight.w500,
                                                     color: appTheme.text,
                                                   ),
                                                 ),
                                                 Text(
-                                                  countryName,
+                                                  city.country,
                                                   style: GoogleFonts.inter(
                                                     fontSize: 12, color: appTheme.textMute,
                                                   ),
