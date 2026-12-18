@@ -189,6 +189,46 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('failed GPS falls back to the last known location',
+      (tester) async {
+    await prepareScreen();
+    // No geolocator plugin in tests, so every device lookup fails.
+    SharedPreferences.setMockInitialValues({
+      'last_gps_location': jsonEncode({
+        'lat': _dakar.lat,
+        'lng': _dakar.lng,
+        'cityName': 'Dakar, SN',
+      }),
+    });
+    settings = SettingsProvider();
+    await tester.pumpWidget(app(const PrayerScreen()));
+    // Platform channel replies arrive outside the fake clock.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+    expect(find.text('DAKAR, SN'), findsOneWidget);
+    expect(schedules(), isNotEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('failed GPS without a fallback keeps scheduled alerts',
+      (tester) async {
+    await prepareScreen();
+    SharedPreferences.setMockInitialValues({});
+    settings = SettingsProvider();
+    await tester.pumpWidget(app(const PrayerScreen()));
+    // Platform channel replies arrive outside the fake clock.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+    expect(find.text('SET LOCATION IN SETTINGS'), findsOneWidget);
+    expect(cancellations(), 0);
+    expect(schedules(), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
       'debug alerts use the selected sound, Stop action and alarm fallback',
       (tester) async {

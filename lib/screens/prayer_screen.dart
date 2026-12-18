@@ -333,10 +333,13 @@ class _PrayerScreenState extends State<PrayerScreen>
   }
 
   Future<void> _applySchedule() async {
-    if (!_notificationsEnabled || _todayPrayerData == null) {
+    if (!_notificationsEnabled) {
       await NotificationService.cancelAll();
       return;
     }
+    // Without coordinates there is nothing new to schedule; keep the alerts
+    // already scheduled from the last known location.
+    if (_todayPrayerData == null) return;
 
     const prayerKeys = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
     const scheduleDays = kReleaseMode ? 30 : 3;
