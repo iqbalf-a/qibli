@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
@@ -15,8 +17,9 @@ class CalendarScreen extends StatefulWidget {
 }
 
 class _CalendarScreenState extends State<CalendarScreen>
-    with SingleTickerProviderStateMixin {
-  final DateTime _today = DateTime.now();
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  DateTime _today = DateUtils.dateOnly(DateTime.now());
+  Timer? _midnightTimer;
   HijriDate get _todayHijri =>
       gregorianToHijri(addCalendarDays(_today, _hijriOffset));
 
@@ -47,6 +50,9 @@ class _CalendarScreenState extends State<CalendarScreen>
     _hijriYear  = _todayHijri.year;
     _hijriMonth = _todayHijri.month;
 
+    WidgetsBinding.instance.addObserver(this);
+    _scheduleMidnightRefresh();
+
     _slideController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 280),
@@ -57,7 +63,32 @@ class _CalendarScreenState extends State<CalendarScreen>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshToday();
+  }
+
+  // Keep "today" right when the app stays open, or comes back from the
+  // background, past midnight. The displayed month is left as it is.
+  void _scheduleMidnightRefresh() {
+    _midnightTimer?.cancel();
+    final now = DateTime.now();
+    final nextMidnight = DateUtils.addDaysToDate(DateUtils.dateOnly(now), 1);
+    _midnightTimer = Timer(
+      nextMidnight.difference(now) + const Duration(seconds: 1),
+      _refreshToday,
+    );
+  }
+
+  void _refreshToday() {
+    final today = DateUtils.dateOnly(DateTime.now());
+    if (today != _today && mounted) setState(() => _today = today);
+    _scheduleMidnightRefresh();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _midnightTimer?.cancel();
     _slideController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -520,29 +551,39 @@ class _CalendarScreenState extends State<CalendarScreen>
                                   Align(
                                     alignment: Alignment.topCenter,
                                     child: Padding(
-                                      padding: const EdgeInsets.only(top: 7),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            '${cell.primaryNumber}',
-                                            style: GoogleFonts.nunito(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w700,
-                                              color: primaryColor,
-                                              height: 1.2,
+                                      padding: const EdgeInsets.only(
+                                        top: 7,
+                                        bottom: 8,
+                                      ),
+                                      // Shrinks instead of overflowing the
+                                      // fixed cell with large system fonts.
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              '${cell.primaryNumber}',
+                                              maxLines: 1,
+                                              style: GoogleFonts.nunito(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w700,
+                                                color: primaryColor,
+                                                height: 1.2,
+                                              ),
                                             ),
-                                          ),
-                                          Text(
-                                            cell.subLabel,
-                                            style: GoogleFonts.inter(
-                                              fontSize: 8,
-                                              color: (isToday || isSelected)
-                                                  ? appTheme.accentSoft.withValues(alpha: 0.7)
-                                                  : appTheme.textMute,
+                                            Text(
+                                              cell.subLabel,
+                                              maxLines: 1,
+                                              style: GoogleFonts.inter(
+                                                fontSize: 8,
+                                                color: (isToday || isSelected)
+                                                    ? appTheme.accentSoft.withValues(alpha: 0.7)
+                                                    : appTheme.textMute,
+                                              ),
                                             ),
-                                          ),
-                                        ],
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),

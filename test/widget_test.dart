@@ -9,6 +9,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:qibli/providers/settings_provider.dart';
 import 'package:qibli/providers/theme_provider.dart';
+import 'package:qibli/screens/calendar_screen.dart';
 import 'package:qibli/screens/prayer_screen.dart';
 import 'package:qibli/screens/qibla_screen.dart';
 import 'package:qibli/services/notification_service.dart';
@@ -283,6 +284,20 @@ void main() {
     binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
     expect(clock.value, isNot(paused));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('calendar shows Hijri mode and cancels its midnight timer',
+      (tester) async {
+    await prepareScreen();
+    await tester.pumpWidget(app(const CalendarScreen()));
+    await tester.tap(find.text('Hijri'));
+    await tester.pump();
+    expect(find.textContaining('1448'), findsWidgets);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    // Disposing must cancel the midnight timer, or the test fails on it.
     await tester.pumpWidget(const SizedBox());
   });
 
