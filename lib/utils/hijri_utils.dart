@@ -69,6 +69,12 @@ DateTime _julianDayToGregorian(int julianDay) {
   );
 }
 
+/// Moves [date] by whole calendar days. Unlike `add(Duration(days: n))`,
+/// which adds n × 24 h, this stays on the right date across DST changes
+/// (a 25-hour day would otherwise land on 23:00 of the same date).
+DateTime addCalendarDays(DateTime date, int days) =>
+    DateTime(date.year, date.month, date.day + days);
+
 HijriDate gregorianToHijri(DateTime date) =>
     _julianDayToHijri(_gregorianToJulianDay(date));
 
@@ -230,7 +236,7 @@ List<CalendarCell?> buildGregorianGrid(int year, int month, {int hijriOffset = 0
   }
   for (var day = 1; day <= totalDays; day++) {
     final date = DateTime(year, month, day);
-    final hijri = gregorianToHijri(date.add(Duration(days: hijriOffset)));
+    final hijri = gregorianToHijri(addCalendarDays(date, hijriOffset));
     cells.add(CalendarCell(
       primaryNumber: day,
       subLabel: '${hijri.day} ${hijriShort[hijri.month - 1]}',
@@ -256,7 +262,7 @@ String hijriMonthRange(int hijriYear, int hijriMonth) {
 }
 
 String formatHijriDate(DateTime gregorianDate, {int offset = 0}) {
-  final adjusted = gregorianDate.add(Duration(days: offset));
+  final adjusted = addCalendarDays(gregorianDate, offset);
   final hijri = gregorianToHijri(adjusted);
   return '${hijri.day} ${hijriMonths[hijri.month - 1]} ${hijri.year}';
 }

@@ -194,7 +194,7 @@ class _CalendarScreenState extends State<CalendarScreen>
       final totalDays = DateTime(_gregorianYear, _gregorianMonth + 1, 0).day;
       for (var day = 1; day <= totalDays; day++) {
         final date = DateTime(_gregorianYear, _gregorianMonth, day);
-        final hijri = gregorianToHijri(date.add(Duration(days: _hijriOffset)));
+        final hijri = gregorianToHijri(addCalendarDays(date, _hijriOffset));
         final holiday = getHoliday(hijri.month, hijri.day);
         if (holiday != null) result.add((holiday: holiday, gregorianDate: date));
       }
@@ -235,7 +235,7 @@ class _CalendarScreenState extends State<CalendarScreen>
       final totalDays = DateTime(_gregorianYear, _gregorianMonth + 1, 0).day;
       for (var day = 1; day <= totalDays; day++) {
         final date = DateTime(_gregorianYear, _gregorianMonth, day);
-        final hijri = gregorianToHijri(date.add(Duration(days: _hijriOffset)));
+        final hijri = gregorianToHijri(addCalendarDays(date, _hijriOffset));
         final notable = getNotableDay(hijri.month, hijri.day);
         if (notable != null) {
           result.add((notable: notable, gregorianDate: date));

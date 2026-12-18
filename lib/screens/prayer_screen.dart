@@ -179,8 +179,9 @@ class _PrayerScreenState extends State<PrayerScreen>
 
   bool get _isViewingToday => DateUtils.isSameDay(_selectedDate, _now);
 
+  // Rounded: across a DST change two midnights are 23 or 25 hours apart.
   int get _dayOffset =>
-      _selectedDate.difference(DateUtils.dateOnly(_now)).inDays;
+      (_selectedDate.difference(DateUtils.dateOnly(_now)).inHours / 24).round();
 
   @override
   void initState() {
@@ -316,13 +317,13 @@ class _PrayerScreenState extends State<PrayerScreen>
 
   void _goToPreviousDay() {
     if (_dayOffset <= -7) return;
-    _selectedDate = _selectedDate.subtract(const Duration(days: 1));
+    _selectedDate = DateUtils.addDaysToDate(_selectedDate, -1);
     _rebuildSelectedDay();
   }
 
   void _goToNextDay() {
     if (_dayOffset >= 7) return;
-    _selectedDate = _selectedDate.add(const Duration(days: 1));
+    _selectedDate = DateUtils.addDaysToDate(_selectedDate, 1);
     _rebuildSelectedDay();
   }
 

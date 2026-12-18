@@ -47,6 +47,9 @@ jobs:
         run: flutter pub get
 
       - name: Run tests
+        # A DST time zone, so date arithmetic is tested across 23/25-hour days.
+        env:
+          TZ: Europe/Berlin
         run: flutter test
 
       - name: Set up release signing
