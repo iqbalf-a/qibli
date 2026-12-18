@@ -62,7 +62,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       Source source;
       if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
         const channel = MethodChannel('qibli/adhan');
-        final bytes = await channel.invokeMethod<Uint8List>('readSound', soundKey);
+        final bytes = await channel.invokeMethod<Uint8List>(
+          'readSound',
+          soundKey,
+        );
         if (!mounted || request != _previewRequest) return;
         if (bytes == null || bytes.isEmpty) {
           throw StateError('Missing adhan audio for $soundKey');
