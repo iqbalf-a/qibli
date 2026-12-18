@@ -247,6 +247,15 @@ void main() {
       expect(details['scheduleMode'], 'inexact');
       expect(details['actions'].single['id'], 'stop_adhan');
       expect(details['actions'].single['cancelNotification'], isTrue);
+      final deleted = calls.reversed
+          .takeWhile((call) => call.method != 'createNotificationChannel')
+          .where((call) => call.method == 'deleteNotificationChannel')
+          .map((call) => call.arguments)
+          .toSet();
+      expect(deleted, {
+        for (final other in adhanSounds)
+          if (other['key'] != key) 'prayer_adhan_${other['key']}',
+      });
     }
   });
 

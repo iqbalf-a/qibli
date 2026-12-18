@@ -79,10 +79,17 @@ class NotificationService {
       sound: RawResourceAndroidNotificationSound(rawFile),
     );
 
-    await _plugin
-        .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
-        ?.createNotificationChannel(adhanChannel);
+    final android = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    if (android == null) return;
+    await android.createNotificationChannel(adhanChannel);
+
+    // Drop channels left over from previously selected sounds so the system
+    // settings show a single "Prayer Adhan" entry.
+    for (final key in _adhanRawFiles.keys) {
+      if (key == soundKey) continue;
+      await android.deleteNotificationChannel('${_channelAdhanId}_$key');
+    }
   }
 
   /// Adhan notification details. The Stop action cancels the notification,
