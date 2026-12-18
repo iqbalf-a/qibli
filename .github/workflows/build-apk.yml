@@ -1,0 +1,97 @@
+# Builds a release APK on every push to master and publishes it as a
+# GitHub pre-release, so the newest build can be downloaded on the phone
+# from the repository's Releases page.
+#
+# Release signing uses these repository secrets (Settings → Secrets and
+# variables → Actions):
+#   ANDROID_KEYSTORE_BASE64   base64 of the upload keystore (.jks)
+#   ANDROID_KEYSTORE_PASSWORD keystore password
+#   ANDROID_KEY_ALIAS         key alias
+#   ANDROID_KEY_PASSWORD      key password
+# Without them the APK is signed with a throwaway debug key: it installs,
+# but every build needs an uninstall first because the signature changes.
+
+name: Build APK
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.3
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Set up release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::No signing secrets set; the APK is debug-signed and each build needs an uninstall before installing."
+            echo "SIGNING=debug-signed (uninstall before installing)" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          {
+            echo "storeFile=upload-keystore.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > android/key.properties
+          echo "SIGNING=release-signed (installs over the previous build)" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        run: flutter build apk --release --build-number=${{ github.run_number }}
+
+      - name: Name the APK
+        run: |
+          version=$(grep '^version:' pubspec.yaml | sed -E 's/version: *([^+]+).*/\1/')
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            "qibli-$version-build${{ github.run_number }}.apk"
+
+      - name: Publish pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Qibli ${{ env.APP_VERSION }} (build ${{ github.run_number }})
+          prerelease: true
+          files: qibli-*.apk
+          body: |
+            Commit: ${{ github.sha }}
+            Signing: ${{ env.SIGNING }}
+
+      - name: Clean up signing files
+        if: always()
+        run: rm -f android/app/upload-keystore.jks android/key.properties
