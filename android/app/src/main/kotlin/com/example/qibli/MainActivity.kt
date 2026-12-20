@@ -10,6 +10,17 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, "qibli/prayer_widget").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "hasWidgets" -> result.success(PrayerWidget.isInstalled(this))
+                "update" -> {
+                    PrayerWidget.save(this, call.arguments as? String)
+                    result.success(null)
+                }
+                "pin" -> result.success(PrayerWidget.requestPin(this))
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(
             messenger,
             "qibli/adhan",

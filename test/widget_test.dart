@@ -12,6 +12,7 @@ import 'package:qibli/providers/theme_provider.dart';
 import 'package:qibli/screens/calendar_screen.dart';
 import 'package:qibli/screens/prayer_screen.dart';
 import 'package:qibli/screens/qibla_screen.dart';
+import 'package:qibli/screens/settings_screen.dart';
 import 'package:qibli/services/notification_service.dart';
 import 'package:qibli/widgets/location_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -115,6 +116,39 @@ void main() {
   Iterable<Map> schedules() => calls
       .where((call) => call.method == 'zonedSchedule')
       .map((call) => call.arguments as Map);
+
+  testWidgets('Add Widget requests pinning and explains the launcher fallback',
+      (tester) async {
+    await prepareScreen();
+    const channel = MethodChannel('qibli/prayer_widget');
+    final requests = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      requests.add(call.method);
+      return false;
+    });
+    // Settings also initializes its adhan preview player.
+    for (final name in ['audioplayers.global', 'audioplayers.global/events']) {
+      messenger.setMockMethodCallHandler(
+          MethodChannel('xyz.luan/$name'), (call) async => null);
+    }
+    messenger.setMockMethodCallHandler(
+        const MethodChannel('xyz.luan/audioplayers'), (call) async {
+      if (call.method == 'create') {
+        final id = call.arguments['playerId'];
+        messenger.setMockMethodCallHandler(
+            MethodChannel('xyz.luan/audioplayers/events/$id'),
+            (call) async => null);
+      }
+      return null;
+    });
+    await tester.pumpWidget(app(const SettingsScreen()));
+    await tester.ensureVisible(find.text('Add Widget'));
+    await tester.tap(find.text('Add Widget'));
+    await tester.pumpAndSettle();
+    expect(requests, ['pin']);
+    expect(find.textContaining('long-press'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('selected day updates on method and madhab changes',
       (tester) async {

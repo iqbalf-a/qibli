@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../constants/theme.dart';
 import '../providers/settings_provider.dart';
 import '../providers/theme_provider.dart';
+import '../services/prayer_widget_service.dart';
 import '../widgets/animated_sheet.dart';
 import '../widgets/app_widgets.dart';
 import '../widgets/location_picker.dart';
@@ -20,6 +21,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  bool _requestingWidget = false;
   bool _showLocationPicker = false;
   bool _showMethodModal    = false;
   bool _showMadhabModal    = false;
@@ -41,6 +43,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void dispose() {
     _previewPlayer.dispose();
     super.dispose();
+  }
+
+  Future<void> _addWidget() async {
+    if (_requestingWidget) return;
+    setState(() => _requestingWidget = true);
+    final requested = await PrayerWidgetService.requestPin();
+    if (!mounted) return;
+    setState(() => _requestingWidget = false);
+    if (!requested) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'To add Qibli, long-press an empty area on your home screen, '
+            'tap Widgets, then choose Qibli.',
+          ),
+          duration: Duration(seconds: 7),
+        ),
+      );
+    }
   }
 
   void _stopPreview() {
@@ -127,6 +148,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   // Worship section
                   _SectionLabel(label: 'WORSHIP', appTheme: appTheme),
                   _buildWorshipCard(appTheme, settings, methodLabel, madhabLabel, adhanLabel),
+
+                  if (PrayerWidgetService.supported) ...[
+                    _SectionLabel(label: 'HOME SCREEN', appTheme: appTheme),
+                    ThemedCard(
+                      appTheme: appTheme,
+                      borderRadius: 16,
+                      margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                      child: _SettingRow(
+                        icon: Icons.widgets_outlined,
+                        label: 'Prayer Times',
+                        appTheme: appTheme,
+                        trailingWidget: TextButton(
+                          onPressed: _requestingWidget ? null : _addWidget,
+                          child: const Text('Add Widget'),
+                        ),
+                      ),
+                    ),
+                  ],
 
                   // Theme section
                   _SectionLabel(label: 'THEME', appTheme: appTheme),
