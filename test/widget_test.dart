@@ -7,6 +7,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import 'package:qibli/main.dart';
 import 'package:qibli/providers/settings_provider.dart';
 import 'package:qibli/providers/theme_provider.dart';
 import 'package:qibli/screens/calendar_screen.dart';
@@ -14,6 +15,7 @@ import 'package:qibli/screens/prayer_screen.dart';
 import 'package:qibli/screens/qibla_screen.dart';
 import 'package:qibli/screens/settings_screen.dart';
 import 'package:qibli/services/notification_service.dart';
+import 'package:qibli/services/prayer_widget_service.dart';
 import 'package:qibli/widgets/location_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as tz;
@@ -124,15 +126,7 @@ void main() {
       .where((call) => call.method == 'zonedSchedule')
       .map((call) => call.arguments as Map);
 
-  testWidgets('Add Widget requests pinning and explains the launcher fallback',
-      (tester) async {
-    await prepareScreen();
-    const channel = MethodChannel('qibli/prayer_widget');
-    final requests = <String>[];
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      requests.add(call.method);
-      return false;
-    });
+  void mockPreviewPlayer() {
     // Settings also initializes its adhan preview player.
     for (final name in ['audioplayers.global', 'audioplayers.global/events']) {
       messenger.setMockMethodCallHandler(
@@ -148,6 +142,50 @@ void main() {
       }
       return null;
     });
+  }
+
+  testWidgets('a newer build marks Settings and opens the GitHub release',
+      (tester) async {
+    await prepareScreen();
+    mockPreviewPlayer();
+    SharedPreferences.setMockInitialValues({
+      'release_checked_at': DateTime.now().millisecondsSinceEpoch,
+      'release_latest_build': 8,
+    });
+    final methods = <String>[];
+    messenger.setMockMethodCallHandler(const MethodChannel('qibli/releases'),
+        (call) async {
+      methods.add(call.method);
+      if (call.method == 'installed') return {'version': '1.0.0', 'build': 7};
+      return true;
+    });
+    await tester.pumpWidget(app(const AppShell()));
+    await tester.pump();
+    await tester.pump();
+    final badges = tester.widgetList<Badge>(find.byType(Badge));
+    expect(badges.where((badge) => badge.isLabelVisible), hasLength(1));
+    await tester.tap(find.text('Settings'));
+    await tester.pump();
+    expect(find.text('1.0.0 (build 7)'), findsOneWidget);
+    await tester.tap(find.text('Update available · Build #8'));
+    await tester.pump();
+    expect(methods, ['installed', 'open']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Add Widget requests pinning and explains the launcher fallback',
+      (tester) async {
+    await prepareScreen();
+    const channel = MethodChannel('qibli/prayer_widget');
+    // A previously mounted PrayerScreen can leave a location in memory.
+    messenger.setMockMethodCallHandler(channel, (call) async => null);
+    await PrayerWidgetService.update(null);
+    final requests = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      requests.add(call.method);
+      return false;
+    });
+    mockPreviewPlayer();
     await tester.pumpWidget(app(const SettingsScreen()));
     await tester.ensureVisible(find.text('Add Widget'));
     await tester.tap(find.text('Add Widget'));

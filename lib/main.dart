@@ -11,6 +11,7 @@ import 'screens/prayer_screen.dart';
 import 'screens/qibla_screen.dart';
 import 'screens/settings_screen.dart';
 import 'services/notification_service.dart';
+import 'services/release_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -79,7 +80,49 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
+  final _releases = ReleaseService();
+  ReleaseStatus? _release;
+  DateTime? _lastAttempt;
+  bool _checking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkRelease());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkRelease();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  Future<void> _checkRelease() async {
+    if (!mounted || _checking) return;
+    final now = DateTime.now();
+    final last = _lastAttempt;
+    if (last != null && now.difference(last).inMinutes < 60 && !now.isBefore(last)) {
+      return;
+    }
+    _lastAttempt = now;
+    _checking = true;
+    try {
+      final release = await _releases.check();
+      if (mounted && release != _release) setState(() => _release = release);
+    } catch (error) {
+      debugPrint('Release check unavailable: $error');
+    } finally {
+      _checking = false;
+    }
+  }
+
   int _currentIndex = 0;
 
   late final Future<void> _permissionsReady = _requestPermissions();
@@ -108,11 +151,12 @@ class _AppShellState extends State<AppShell> {
             permissionsReady: _permissionsReady,
           ),
           const CalendarScreen(),
-          const SettingsScreen(),
+          SettingsScreen(release: _release),
         ],
       ),
       bottomNavigationBar: _QibliTabBar(
         currentIndex: _currentIndex,
+        hasUpdate: _release?.update != null,
         onTap: (index) => setState(() => _currentIndex = index),
         appTheme: appTheme,
       ),
@@ -122,11 +166,13 @@ class _AppShellState extends State<AppShell> {
 
 class _QibliTabBar extends StatelessWidget {
   final int currentIndex;
+  final bool hasUpdate;
   final void Function(int) onTap;
   final AppTheme appTheme;
 
   const _QibliTabBar({
     required this.currentIndex,
+    required this.hasUpdate,
     required this.onTap,
     required this.appTheme,
   });
@@ -174,10 +220,18 @@ class _QibliTabBar extends StatelessWidget {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(
-                      tabItem.icon,
-                      size: 20,
-                      color: isActive ? appTheme.accent : appTheme.textMute,
+                    Badge(
+                      isLabelVisible: tabItem.index == 3 && hasUpdate,
+                      backgroundColor: appTheme.accent,
+                      smallSize: 7,
+                      child: Icon(
+                        tabItem.icon,
+                        size: 20,
+                        color: isActive ? appTheme.accent : appTheme.textMute,
+                        semanticLabel: tabItem.index == 3 && hasUpdate
+                            ? 'Update available'
+                            : null,
+                      ),
                     ),
                     const SizedBox(height: 3),
                     Text(

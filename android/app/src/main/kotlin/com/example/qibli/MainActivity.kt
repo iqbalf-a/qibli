@@ -1,5 +1,8 @@
 package com.example.qibli
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -10,6 +13,23 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, "qibli/releases").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "installed" -> result.success(
+                    mapOf("version" to BuildConfig.VERSION_NAME, "build" to BuildConfig.QIBLI_BUILD),
+                )
+                "open" -> {
+                    val uri = Uri.parse("https://github.com/iqbalf-a/qibli/releases/latest")
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        result.success(true)
+                    } catch (_: ActivityNotFoundException) {
+                        result.success(false)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(messenger, "qibli/adhan_alarms").setMethodCallHandler { call, result ->
             when (call.method) {
                 "replace" -> AdhanReceiver.replace(this, call.arguments as String)
