@@ -69,6 +69,8 @@ void main() {
   final messenger = binding.defaultBinaryMessenger;
   const notifications =
       MethodChannel('dexterous.com/flutter/local_notifications');
+  const adhanAlarms = MethodChannel('qibli/adhan_alarms');
+  late List<MethodCall> adhanCalls;
   late SettingsProvider settings;
   late ThemeProvider themes;
   late List<MethodCall> calls;
@@ -91,6 +93,11 @@ void main() {
     settings = SettingsProvider()..updateManualLocation(_dakar);
     themes = ThemeProvider();
     calls = [];
+    adhanCalls = [];
+    messenger.setMockMethodCallHandler(adhanAlarms, (call) async {
+      adhanCalls.add(call);
+      return null;
+    });
     pendingCancel = null;
     canScheduleExact = true;
     messenger.setMockMethodCallHandler(notifications, (call) async {
@@ -197,8 +204,18 @@ void main() {
     pendingCancel!.complete();
     await tester.pump();
     expect(cancellations(), 2);
-    final fajr = schedules().lastWhere((args) => args['title'] == 'Fajr');
-    expect(fajr['platformSpecifics']['sound'], 'adhan_aqsa');
+    final adhans = jsonDecode(adhanCalls.last.arguments as String) as List;
+    expect(adhans, isNotEmpty);
+    expect(
+        adhans.every(
+            (alarm) => alarm['title'] == 'Fajr' && alarm['sound'] == 'aqsa'),
+        isTrue);
+    final activeAlerts = calls.reversed
+        .takeWhile((call) => call.method != 'cancelAll')
+        .where((call) => call.method == 'zonedSchedule');
+    expect(activeAlerts, isNotEmpty);
+    expect(
+        activeAlerts.any((call) => call.arguments['title'] == 'Fajr'), isFalse);
 
     settings.updateHijriOffset(1);
     settings.updateBell('fajr', BellMode.adhan);
@@ -220,6 +237,7 @@ void main() {
     settings.updateNotificationsEnabled(false);
     await tester.pump();
     expect(cancellations(), 4);
+    expect(adhanCalls.last.method, 'cancelAll');
     expect(schedules().length, count);
     await tester.pumpWidget(const SizedBox());
   });
@@ -264,34 +282,66 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets(
-      'debug alerts use the selected sound, Stop action and alarm fallback',
-      (tester) async {
-    await prepareScreen();
+  test('adhan uses independent playback, regular bells keep Android sounds',
+      () async {
+    final now = DateTime.now();
+    final dhuhr = now.add(const Duration(hours: 1));
+    final isha = now.add(const Duration(hours: 8));
+    final days = [
+      {
+        'fajr': now.subtract(const Duration(minutes: 5)),
+        'dhuhr': dhuhr,
+        'asr': now.add(const Duration(hours: 3)),
+        'maghrib': now.add(const Duration(hours: 6)),
+        'isha': isha,
+      }
+    ];
+    canScheduleExact = false;
+    await NotificationService.schedulePrayers(
+      dayTimesList: days,
+      bellState: {
+        'fajr': BellMode.adhan,
+        'dhuhr': BellMode.adhan,
+        'asr': BellMode.off,
+        'maghrib': BellMode.notif,
+        'isha': BellMode.adhan,
+      },
+      notificationsEnabled: true,
+      adhanSound: 'makkah',
+    );
+    expect(adhanCalls.single.method, 'replace');
+    expect(jsonDecode(adhanCalls.single.arguments as String), [
+      {'at': dhuhr.millisecondsSinceEpoch, 'title': 'Dhuhr', 'sound': 'makkah'},
+      {'at': isha.millisecondsSinceEpoch, 'title': 'Isha', 'sound': 'makkah'},
+    ]);
+    expect(schedules().single['title'], 'Maghrib');
+    final normal = schedules().single['platformSpecifics'];
+    expect(normal['channelId'], 'prayer_sound');
+    expect(normal['scheduleMode'], 'inexact');
+
+    await NotificationService.schedulePrayers(
+      dayTimesList: days,
+      bellState: {},
+      notificationsEnabled: true,
+      adhanSound: 'makkah',
+    );
+    expect(adhanCalls.last.method, 'replace');
+    expect(jsonDecode(adhanCalls.last.arguments as String), isEmpty);
+  });
+
+  test('test adhan follows the selected sound without replacing prayer alarms',
+      () async {
     await NotificationService.fireTestNotification();
     final normal = schedules().single['platformSpecifics'];
     expect(normal['channelId'], 'prayer_sound');
     expect(normal['scheduleMode'], 'exactAllowWhileIdle');
-    canScheduleExact = false;
     for (final sound in adhanSounds) {
       final key = sound['key']!;
       await NotificationService.fireTestAdhan(adhanSound: key);
-      final details = schedules().last['platformSpecifics'];
-      expect(details['sound'], 'adhan_$key');
-      expect(details['channelId'], 'prayer_adhan_$key');
-      expect(details['scheduleMode'], 'inexact');
-      expect(details['actions'].single['id'], 'stop_adhan');
-      expect(details['actions'].single['cancelNotification'], isTrue);
-      final deleted = calls.reversed
-          .takeWhile((call) => call.method != 'createNotificationChannel')
-          .where((call) => call.method == 'deleteNotificationChannel')
-          .map((call) => call.arguments)
-          .toSet();
-      expect(deleted, {
-        for (final other in adhanSounds)
-          if (other['key'] != key) 'prayer_adhan_${other['key']}',
-      });
+      expect(adhanCalls.last.method, 'test');
+      expect(adhanCalls.last.arguments, {'delaySeconds': 5, 'sound': key});
     }
+    expect(schedules().length, 1);
   });
 
   testWidgets(
