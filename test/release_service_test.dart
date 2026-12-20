@@ -20,6 +20,7 @@ void main() {
     ],
   };
   late int installed;
+  late String version;
   late int requests;
   late http.Response response;
 
@@ -36,11 +37,12 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     installed = 9;
+    version = '1.0.0';
     requests = 0;
     response = http.Response(jsonEncode(release), 200);
     messenger.setMockMethodCallHandler(channel, (call) async {
       expect(call.method, 'installed');
-      return {'version': '1.0.0', 'build': installed};
+      return {'version': version, 'build': installed};
     });
   });
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
@@ -53,6 +55,26 @@ void main() {
     installed = 11;
     expect((await check())!.update, isNull);
     expect(requests, 1);
+  });
+
+  test('1.1.0 is offered only after promotion and clears on upgrade', () async {
+    installed = 14;
+    final next = {
+      ...release,
+      'tag_name': 'build-15',
+      'assets': [
+        {'name': 'qibli-1.1.0-build15-arm64.apk', 'state': 'uploaded'},
+      ],
+    };
+    response = http.Response(jsonEncode({...next, 'prerelease': true}), 200);
+    expect((await check())!.update, isNull);
+    response = http.Response(jsonEncode(next), 200);
+    expect(await check(), (version: '1.0.0', build: 14, update: 15));
+
+    version = '1.1.0';
+    installed = 15;
+    expect(await check(), (version: '1.1.0', build: 15, update: null));
+    expect(requests, 2);
   });
 
   test('ignores drafts, test builds, unexpected tags and missing APKs',

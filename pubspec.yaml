@@ -1,7 +1,7 @@
 name: qibli
 description: "A Muslim utility app with prayer times, Qibla compass, and Islamic calendar."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+15
 
 environment:
   sdk: ^3.5.0

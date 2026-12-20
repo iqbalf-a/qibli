@@ -489,7 +489,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.info_outline,
             label: 'Version',
             trailingValue: widget.release == null
-                ? '1.0.0'
+                ? '1.1.0'
                 : '${widget.release!.version} (build ${widget.release!.build})',
             appTheme: appTheme,
           ),
