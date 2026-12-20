@@ -45,7 +45,7 @@ flutter:
   uses-material-design: true
 
   assets:
-    # Android uses res/raw for both notification channels and previews.
+    # Android uses res/raw for adhan playback and previews.
     - path: assets/audio/
       platforms: [ios, macos, linux, windows, web]
     - assets/cities.json

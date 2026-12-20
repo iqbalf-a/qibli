@@ -10,6 +10,17 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, "qibli/adhan_alarms").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "replace" -> AdhanReceiver.replace(this, call.arguments as String)
+                "test" -> AdhanReceiver.test(
+                    this, call.argument<Int>("delaySeconds")!!, call.argument<String>("sound")!!,
+                )
+                "cancelAll" -> AdhanReceiver.cancelAll(this)
+                else -> return@setMethodCallHandler result.notImplemented()
+            }
+            result.success(null)
+        }
         MethodChannel(messenger, "qibli/prayer_widget").setMethodCallHandler { call, result ->
             when (call.method) {
                 "hasWidgets" -> result.success(PrayerWidget.isInstalled(this))
@@ -31,16 +42,10 @@ class MainActivity : FlutterActivity() {
                 result.notImplemented()
                 return@setMethodCallHandler
             }
-            val resource = when (call.arguments) {
-                "madinah" -> R.raw.adhan_madinah
-                "makkah" -> R.raw.adhan_makkah
-                "egypt" -> R.raw.adhan_egypt
-                "abdul_basit" -> R.raw.adhan_abdul_basit
-                "aqsa" -> R.raw.adhan_aqsa
-                else -> {
-                    result.error("unknown_sound", "Unknown adhan sound", null)
-                    return@setMethodCallHandler
-                }
+            val resource = adhanResource(call.arguments as? String)
+            if (resource == null) {
+                result.error("unknown_sound", "Unknown adhan sound", null)
+                return@setMethodCallHandler
             }
             try {
                 result.success(resources.openRawResource(resource).use { it.readBytes() })
