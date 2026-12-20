@@ -2,7 +2,7 @@
 
 A Muslim prayer companion built with Flutter.
 
-[Android release signing plan](docs/android-release-signing.md)
+[Android release signing and upgrade guide](docs/android-release-signing.md)
 
 ## Getting Started
 
