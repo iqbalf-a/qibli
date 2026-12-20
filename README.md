@@ -4,6 +4,8 @@ A Muslim prayer companion built with Flutter.
 
 [Android release signing and upgrade guide](docs/android-release-signing.md)
 
+[Commit message guidelines](AGENTS.md#commit-messages)
+
 ## Getting Started
 
 This project is a starting point for a Flutter application.
