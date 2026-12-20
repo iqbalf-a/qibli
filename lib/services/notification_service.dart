@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -13,7 +17,9 @@ class NotificationService {
       FlutterLocalNotificationsPlugin();
 
   static const _channelSoundId = 'prayer_sound';
-  static const _channelAdhanId = 'prayer_adhan';
+  static const _adhan = MethodChannel('qibli/adhan_alarms');
+  static bool get _android =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   static const Map<String, int> _prayerIds = {
     'fajr': 0,
@@ -31,23 +37,17 @@ class NotificationService {
     'isha': 'Isha',
   };
 
-  static const Map<String, String> _adhanRawFiles = {
-    'madinah': 'adhan_madinah',
-    'makkah': 'adhan_makkah',
-    'egypt': 'adhan_egypt',
-    'abdul_basit': 'adhan_abdul_basit',
-    'aqsa': 'adhan_aqsa',
-  };
-
   static Future<void> init() async {
     tz_data.initializeTimeZones();
 
-    const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const androidSettings =
+        AndroidInitializationSettings('@mipmap/ic_launcher');
     const initSettings = InitializationSettings(android: androidSettings);
     await _plugin.initialize(
       initSettings,
       onDidReceiveNotificationResponse: (details) {},
-      onDidReceiveBackgroundNotificationResponse: _onBackgroundNotificationResponse,
+      onDidReceiveBackgroundNotificationResponse:
+          _onBackgroundNotificationResponse,
     );
 
     // Standard notification sound channel.
@@ -65,55 +65,6 @@ class NotificationService {
         ?.createNotificationChannel(soundChannel);
   }
 
-  /// Create (or recreate) the adhan notification channel for the given sound key.
-  /// On Android 8+ the sound cannot be changed after channel creation, so we
-  /// create a unique channel per sound key.
-  static Future<void> _ensureAdhanChannel(String soundKey) async {
-    final rawFile = _adhanRawFiles[soundKey] ?? 'adhan_madinah';
-    final adhanChannel = AndroidNotificationChannel(
-      '${_channelAdhanId}_$soundKey',
-      'Prayer Adhan',
-      description: 'Prayer time notifications with adhan sound',
-      importance: Importance.high,
-      playSound: true,
-      sound: RawResourceAndroidNotificationSound(rawFile),
-    );
-
-    final android = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
-    if (android == null) return;
-    await android.createNotificationChannel(adhanChannel);
-
-    // Drop channels left over from previously selected sounds so the system
-    // settings show a single "Prayer Adhan" entry.
-    for (final key in _adhanRawFiles.keys) {
-      if (key == soundKey) continue;
-      await android.deleteNotificationChannel('${_channelAdhanId}_$key');
-    }
-  }
-
-  /// Adhan notification details. The Stop action cancels the notification,
-  /// which makes Android stop the (multi-minute) channel sound.
-  static AndroidNotificationDetails _adhanDetails(String soundKey) {
-    final rawFile = _adhanRawFiles[soundKey] ?? 'adhan_madinah';
-    return AndroidNotificationDetails(
-      '${_channelAdhanId}_$soundKey',
-      'Prayer Adhan',
-      channelDescription: 'Prayer time notifications with adhan sound',
-      importance: Importance.high,
-      priority: Priority.high,
-      playSound: true,
-      sound: RawResourceAndroidNotificationSound(rawFile),
-      actions: const [
-        AndroidNotificationAction(
-          'stop_adhan',
-          'Stop',
-          cancelNotification: true,
-        ),
-      ],
-    );
-  }
-
   static Future<bool> _canScheduleExactAlarms() async {
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
@@ -128,83 +79,67 @@ class NotificationService {
     required bool notificationsEnabled,
     required String adhanSound,
   }) async {
+    if (!notificationsEnabled) return cancelAll();
+
+    // Cancel previously scheduled plugin alerts, including adhan alerts from
+    // older versions. Only ordinary bells use notification sounds now.
     await _plugin.cancelAll();
-
-    if (!notificationsEnabled) return;
-
-    await _ensureAdhanChannel(adhanSound);
-
-    final canExact = await _canScheduleExactAlarms();
-    final scheduleMode = canExact
-        ? AndroidScheduleMode.exactAllowWhileIdle
-        : AndroidScheduleMode.inexact;
-
     final now = DateTime.now();
-
-    for (var dayOffset = 0; dayOffset < dayTimesList.length; dayOffset++) {
-      final dayTimes = dayTimesList[dayOffset];
-
+    final adhans = <Map<String, Object>>[];
+    final alerts = <({int id, String title, DateTime time})>[];
+    for (final (day, times) in dayTimesList.indexed) {
       for (final key in _prayerIds.keys) {
+        final time = times[key];
         final mode = bellState[key] ?? BellMode.notif;
-        if (mode == BellMode.off) continue;
-
-        final prayerTime = dayTimes[key];
-        if (prayerTime == null) continue;
-        // Skip prayers that have already passed today.
-        if (dayOffset == 0 && !prayerTime.isAfter(now)) continue;
-
-        await _scheduleOne(
-          id: _prayerIds[key]! + dayOffset * 10,
-          prayerName: _prayerNames[key]!,
-          scheduledTime: prayerTime,
-          mode: mode,
-          adhanSoundKey: adhanSound,
-          scheduleMode: scheduleMode,
-        );
+        if (mode == BellMode.off || time == null || !time.isAfter(now)) {
+          continue;
+        }
+        final title = _prayerNames[key]!;
+        if (_android && mode == BellMode.adhan) {
+          adhans.add({
+            'at': time.millisecondsSinceEpoch,
+            'title': title,
+            'sound': adhanSound
+          });
+        } else {
+          alerts
+              .add((id: _prayerIds[key]! + day * 10, title: title, time: time));
+        }
       }
     }
-  }
 
-  static Future<void> _scheduleOne({
-    required int id,
-    required String prayerName,
-    required DateTime scheduledTime,
-    required BellMode mode,
-    required String adhanSoundKey,
-    required AndroidScheduleMode scheduleMode,
-  }) async {
-    final tzTime = tz.TZDateTime.from(scheduledTime, tz.local);
-
-    final AndroidNotificationDetails androidDetails;
-
-    if (mode == BellMode.adhan) {
-      androidDetails = _adhanDetails(adhanSoundKey);
-    } else {
-      androidDetails = const AndroidNotificationDetails(
-        _channelSoundId,
-        'Prayer Time',
-        channelDescription: 'Prayer time notifications with default sound',
-        importance: Importance.high,
-        priority: Priority.high,
-        playSound: true,
+    if (_android) {
+      // An empty schedule also clears any previously enabled adhan alarms.
+      await _adhan.invokeMethod<void>('replace', jsonEncode(adhans));
+    }
+    if (alerts.isEmpty) return;
+    final canExact = await _canScheduleExactAlarms();
+    for (final alert in alerts) {
+      await _plugin.zonedSchedule(
+        alert.id,
+        alert.title,
+        "It's time for ${alert.title} prayer",
+        tz.TZDateTime.from(alert.time, tz.local),
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            _channelSoundId,
+            'Prayer Time',
+            channelDescription: 'Prayer time notifications with default sound',
+            importance: Importance.high,
+            priority: Priority.high,
+          ),
+        ),
+        androidScheduleMode: canExact
+            ? AndroidScheduleMode.exactAllowWhileIdle
+            : AndroidScheduleMode.inexact,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
       );
     }
-
-    final notificationDetails = NotificationDetails(android: androidDetails);
-
-    await _plugin.zonedSchedule(
-      id,
-      prayerName,
-      "It's time for $prayerName prayer",
-      tzTime,
-      notificationDetails,
-      androidScheduleMode: scheduleMode,
-      uiLocalNotificationDateInterpretation:
-          UILocalNotificationDateInterpretation.absoluteTime,
-    );
   }
 
   static Future<void> cancelAll() async {
+    if (_android) await _adhan.invokeMethod<void>('cancelAll');
     await _plugin.cancelAll();
   }
 
@@ -244,35 +179,18 @@ class NotificationService {
     int delaySeconds = 5,
     required String adhanSound,
   }) async {
-    await _ensureAdhanChannel(adhanSound);
-    final tzTime = tz.TZDateTime.from(
-      DateTime.now().add(Duration(seconds: delaySeconds)),
-      tz.local,
-    );
-    final canExact = await _canScheduleExactAlarms();
-    final scheduleMode = canExact
-        ? AndroidScheduleMode.exactAllowWhileIdle
-        : AndroidScheduleMode.inexact;
-    await _plugin.zonedSchedule(
-      991,
-      'Test Adhan',
-      'Adhan test fired successfully',
-      tzTime,
-      NotificationDetails(
-        android: _adhanDetails(adhanSound),
-      ),
-      androidScheduleMode: scheduleMode,
-      uiLocalNotificationDateInterpretation:
-          UILocalNotificationDateInterpretation.absoluteTime,
-    );
+    if (!_android) return;
+    await _adhan.invokeMethod<void>('test', {
+      'delaySeconds': delaySeconds,
+      'sound': adhanSound,
+    });
   }
 
   /// Request notification permission (Android 13+) and, once, exact alarm
   /// permission (Android 14+ denies it by default, so adhan would fire late).
   static Future<bool> requestPermission() async {
-    final android = _plugin
-        .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>();
+    final android = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
     if (android == null) return false;
     final granted = await android.requestNotificationsPermission() ?? false;
 
