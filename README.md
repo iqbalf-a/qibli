@@ -1,6 +1,8 @@
 # qibli
 
-A new Flutter project.
+A Muslim prayer companion built with Flutter.
+
+[Android release signing plan](docs/android-release-signing.md)
 
 ## Getting Started
 
