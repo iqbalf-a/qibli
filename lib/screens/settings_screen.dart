@@ -9,12 +9,15 @@ import '../constants/theme.dart';
 import '../providers/settings_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/prayer_widget_service.dart';
+import '../services/release_service.dart';
 import '../widgets/animated_sheet.dart';
 import '../widgets/app_widgets.dart';
 import '../widgets/location_picker.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  final ReleaseStatus? release;
+
+  const SettingsScreen({super.key, this.release});
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -142,6 +145,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
 
+                  if (widget.release?.update case final int build)
+                    _buildUpdateNotice(appTheme, build),
+
                   // Location card
                   _buildLocationCard(appTheme, settings),
 
@@ -245,6 +251,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildUpdateNotice(AppTheme appTheme, int build) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.md,
+      ),
+      child: Material(
+        color: Color.alphaBlend(
+          appTheme.accent.withValues(alpha: 0.12),
+          appTheme.bg1,
+        ),
+        borderRadius: BorderRadius.circular(14),
+        child: ListTile(
+          dense: true,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          leading: Icon(
+            Icons.system_update_rounded,
+            color: appTheme.accent,
+          ),
+          title: Text(
+            'Update available · Build #$build',
+            style: appTheme.bodyMedium(appTheme.text),
+          ),
+          subtitle: Text(
+            'View release on GitHub',
+            style: appTheme.bodySmall(appTheme.textDim),
+          ),
+          trailing: Icon(
+            Icons.open_in_new_rounded,
+            size: 18,
+            color: appTheme.accent,
+          ),
+          onTap: () async {
+            final opened = await ReleaseService.openRelease();
+            if (!mounted || opened) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Could not open GitHub. Visit github.com/iqbalf-a/qibli/releases/latest'),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -435,7 +488,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SettingRow(
             icon: Icons.info_outline,
             label: 'Version',
-            trailingValue: '1.0.0',
+            trailingValue: widget.release == null
+                ? '1.0.0'
+                : '${widget.release!.version} (build ${widget.release!.build})',
             appTheme: appTheme,
           ),
           Divider(height: 1, color: appTheme.line, indent: 16, endIndent: 16),
