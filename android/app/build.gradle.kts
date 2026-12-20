@@ -27,6 +27,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.example.qibli"
@@ -34,6 +38,8 @@ android {
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
+        // Preserve the workflow build number before Flutter offsets versionCode per ABI.
+        buildConfigField("int", "QIBLI_BUILD", flutter.versionCode.toString())
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
