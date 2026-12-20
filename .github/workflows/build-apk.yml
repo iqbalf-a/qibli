@@ -8,8 +8,8 @@
 #   ANDROID_KEYSTORE_PASSWORD keystore password
 #   ANDROID_KEY_ALIAS         key alias
 #   ANDROID_KEY_PASSWORD      key password
-# Without them the APK is signed with a throwaway debug key: it installs,
-# but every build needs an uninstall first because the signature changes.
+# Require all four secrets and verify both APKs against the public signing
+# certificate before publishing. Local Flutter debug builds are unaffected.
 
 name: Build APK
 
@@ -31,6 +31,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-java@v4
         with:
@@ -53,25 +55,28 @@ jobs:
         run: flutter test
 
       - name: Set up release signing
+        shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::warning::No signing secrets set; the APK is debug-signed and each build needs an uninstall before installing."
-            echo "SIGNING=debug-signed (uninstall before installing)" >> "$GITHUB_ENV"
-            exit 0
-          fi
-          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          for key in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [[ -z "${!key}" ]]; then
+              echo "::error::Missing ANDROID_$key. Release signing is required."
+              exit 1
+            fi
+          done
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > android/app/upload-keystore.jks
+          test -s android/app/upload-keystore.jks
           {
             echo "storeFile=upload-keystore.jks"
             echo "storePassword=$KEYSTORE_PASSWORD"
             echo "keyAlias=$KEY_ALIAS"
             echo "keyPassword=$KEY_PASSWORD"
           } > android/key.properties
-          echo "SIGNING=release-signed (installs over the previous build)" >> "$GITHUB_ENV"
 
       # One APK per CPU type keeps each download small: arm64 fits almost
       # every current phone, armv7 covers older 32-bit ones.
@@ -81,14 +86,34 @@ jobs:
           --target-platform android-arm64,android-arm
           --build-number=${{ github.run_number }}
 
-      - name: Name the APKs
+      - name: Clean up signing files
+        if: always()
+        run: rm -f android/app/upload-keystore.jks android/key.properties
+
+      - name: Verify signing certificate and name both APKs
+        shell: bash
+        env:
+          # SHA-256 of the release certificate, independent of the signing secrets.
+          EXPECTED_CERT: '5adbe38eb2471669790cc1726c6cb1c5e83314e6de3e161a4cb12483b774e7a6'
         run: |
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          test -x "$signer"
           version=$(grep '^version:' pubspec.yaml | sed -E 's/version: *([^+]+).*/\1/')
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
           out=build/app/outputs/flutter-apk
           name="qibli-$version-build${{ github.run_number }}"
-          cp "$out/app-arm64-v8a-release.apk" "$name-arm64.apk"
-          cp "$out/app-armeabi-v7a-release.apk" "$name-armv7.apk"
+          for abi in arm64-v8a armeabi-v7a; do
+            apk="$out/app-$abi-release.apk"
+            cert=$("$signer" verify --print-certs "$apk" | awk -F': ' '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $2}')
+            if [[ "$cert" != "$EXPECTED_CERT" ]]; then
+              echo "::error::Unexpected signing certificate for $abi. Publication blocked."
+              exit 1
+            fi
+            echo "Verified $abi signing certificate SHA-256 $cert"
+          done
+          mkdir -p "$RUNNER_TEMP/verified-apks"
+          cp "$out/app-arm64-v8a-release.apk" "$RUNNER_TEMP/verified-apks/$name-arm64.apk"
+          cp "$out/app-armeabi-v7a-release.apk" "$RUNNER_TEMP/verified-apks/$name-armv7.apk"
 
       - name: Publish pre-release
         uses: softprops/action-gh-release@v2
@@ -97,14 +122,14 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Qibli ${{ env.APP_VERSION }} (build ${{ github.run_number }})
           prerelease: true
-          files: qibli-*.apk
+          fail_on_unmatched_files: true
+          files: ${{ runner.temp }}/verified-apks/qibli-*.apk
           body: |
             Commit: ${{ github.sha }}
-            Signing: ${{ env.SIGNING }}
+            Signing: release-signed. Updates builds signed with the same release key.
+
+            If upgrading from debug builds through #7, save your settings and
+            uninstall the old app once before installing this release.
 
             Download the `-arm64` APK for almost any current phone; `-armv7`
             is only for older 32-bit phones.
-
-      - name: Clean up signing files
-        if: always()
-        run: rm -f android/app/upload-keystore.jks android/key.properties
