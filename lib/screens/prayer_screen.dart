@@ -10,6 +10,7 @@ import '../providers/settings_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/location_service.dart';
 import '../services/notification_service.dart';
+import '../services/prayer_widget_service.dart';
 import '../utils/hijri_utils.dart';
 import '../utils/prayer_utils.dart';
 import '../widgets/animated_sheet.dart';
@@ -198,6 +199,8 @@ class _PrayerScreenState extends State<PrayerScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _syncClock();
+    // A widget can also be added through the launcher while Qibli is paused.
+    if (state == AppLifecycleState.resumed && !_isRefreshing) _syncWidget();
   }
 
   void _syncClock() {
@@ -313,6 +316,22 @@ class _PrayerScreenState extends State<PrayerScreen>
       _selectedDayPrayerData =
           _isViewingToday ? _todayPrayerData : _timesFor(_selectedDate);
     });
+    _syncWidget();
+  }
+
+  void _syncWidget() {
+    final lat = _latitude;
+    final lng = _longitude;
+    unawaited(PrayerWidgetService.update(lat == null || lng == null
+        ? null
+        : (
+            city: _cityName,
+            latitude: lat,
+            longitude: lng,
+            method: _calculationMethod,
+            madhab: _madhab,
+            day: DateUtils.dateOnly(_now),
+          )));
   }
 
   void _goToPreviousDay() {
