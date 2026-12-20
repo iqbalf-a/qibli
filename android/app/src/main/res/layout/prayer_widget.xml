@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/prayer_widget_background"
+    android:gravity="center_vertical"
+    android:orientation="vertical"
+    android:paddingHorizontal="8dp"
+    android:paddingVertical="6dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="6dp"
+        android:gravity="center_vertical">
+        <ImageView
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:src="@mipmap/ic_launcher"
+            android:contentDescription="Qibli" />
+        <TextView
+            android:id="@+id/widget_city"
+            style="@style/WidgetCell"
+            android:layout_marginStart="6dp"
+            android:ellipsize="end"
+            android:gravity="start"
+            android:text="Qibli"
+            android:textSize="13sp" />
+        <TextView
+            android:id="@+id/widget_date"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:textColor="#B4CBCD"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/widget_next"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="8dp"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:text="@string/prayer_widget_empty"
+        android:textColor="@color/widget_accent"
+        android:textSize="18sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layoutDirection="ltr">
+        <TextView style="@style/WidgetCell" android:text="@string/widget_label_fajr" />
+        <TextView style="@style/WidgetCell" android:text="@string/widget_label_dhuhr" />
+        <TextView style="@style/WidgetCell" android:text="@string/widget_label_asr" />
+        <TextView style="@style/WidgetCell" android:text="@string/widget_label_maghrib" />
+        <TextView style="@style/WidgetCell" android:text="@string/widget_label_isha" />
+    </LinearLayout>
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:layoutDirection="ltr">
+        <TextView android:id="@+id/widget_fajr" style="@style/WidgetCell.Time" android:text="--:--" />
+        <TextView android:id="@+id/widget_dhuhr" style="@style/WidgetCell.Time" android:text="--:--" />
+        <TextView android:id="@+id/widget_asr" style="@style/WidgetCell.Time" android:text="--:--" />
+        <TextView android:id="@+id/widget_maghrib" style="@style/WidgetCell.Time" android:text="--:--" />
+        <TextView android:id="@+id/widget_isha" style="@style/WidgetCell.Time" android:text="--:--" />
+    </LinearLayout>
+</LinearLayout>
