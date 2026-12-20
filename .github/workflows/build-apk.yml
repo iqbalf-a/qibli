@@ -104,7 +104,10 @@ jobs:
           name="qibli-$version-build${{ github.run_number }}"
           for abi in arm64-v8a armeabi-v7a; do
             apk="$out/app-$abi-release.apk"
-            cert=$("$signer" verify --print-certs "$apk" | awk -F': ' '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $2}')
+            # Build Tools 36 prints "Signer #1", 37 prints "V2 Signer:".
+            # Require the same certificate across every reported signer.
+            cert=$("$signer" verify --print-certs "$apk" |
+              awk '/certificate SHA-256 digest:/ {print $NF}' | sort -u)
             if [[ "$cert" != "$EXPECTED_CERT" ]]; then
               echo "::error::Unexpected signing certificate for $abi. Publication blocked."
               exit 1
