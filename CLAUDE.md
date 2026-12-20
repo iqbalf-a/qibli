@@ -2,6 +2,11 @@
 
 Muslim prayer companion app. Reference UI/features: `D:\github-repos\qibli-expo`.
 
+## Commit messages
+
+Sebelum setiap commit, ikuti aturan Conventional Commits di @AGENTS.md
+termasuk untuk merge dan squash.
+
 ## Code Formatting
 
 ### Widget parameters — satu parameter per baris
