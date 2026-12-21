@@ -48,20 +48,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.dispose();
   }
 
-  Future<void> _addWidget() async {
+  Future<void> _addWidget(int columns) async {
     if (_requestingWidget) return;
     setState(() => _requestingWidget = true);
-    final requested = await PrayerWidgetService.requestPin();
+    final requested = await PrayerWidgetService.requestPin(columns: columns);
     if (!mounted) return;
     setState(() => _requestingWidget = false);
     if (!requested) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
             'To add Qibli, long-press an empty area on your home screen, '
-            'tap Widgets, then choose Qibli.',
+            'tap Widgets, then choose Qibli · Prayer Times $columns×2.',
           ),
-          duration: Duration(seconds: 7),
+          duration: const Duration(seconds: 7),
         ),
       );
     }
@@ -165,9 +165,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         icon: Icons.widgets_outlined,
                         label: 'Prayer Times',
                         appTheme: appTheme,
-                        trailingWidget: TextButton(
-                          onPressed: _requestingWidget ? null : _addWidget,
-                          child: const Text('Add Widget'),
+                        trailingWidget: PopupMenuButton<int>(
+                          enabled: !_requestingWidget,
+                          tooltip: 'Choose widget size',
+                          color: appTheme.bg2,
+                          onSelected: _addWidget,
+                          itemBuilder: (_) => [
+                            for (final columns in [3, 4])
+                              PopupMenuItem<int>(
+                                value: columns,
+                                child: Text(
+                                  columns == 3 ? '3×2 · Compact' : '4×2 · Wide',
+                                  style: appTheme.bodyMedium(appTheme.text),
+                                ),
+                              ),
+                          ],
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Add Widget',
+                                  style: appTheme.bodyMedium(appTheme.accent),
+                                ),
+                                Icon(
+                                  Icons.arrow_drop_down,
+                                  color: appTheme.accent,
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ),

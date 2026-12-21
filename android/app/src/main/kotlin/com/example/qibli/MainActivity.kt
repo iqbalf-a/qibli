@@ -48,7 +48,7 @@ class MainActivity : FlutterActivity() {
                     PrayerWidget.save(this, call.arguments as? String)
                     result.success(null)
                 }
-                "pin" -> result.success(PrayerWidget.requestPin(this))
+                "pin" -> result.success(PrayerWidget.requestPin(this, call.arguments as? Int ?: 4))
                 else -> result.notImplemented()
             }
         }

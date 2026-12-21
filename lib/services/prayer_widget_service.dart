@@ -76,12 +76,12 @@ class PrayerWidgetService {
 
   /// A true result means the launcher accepted the request. The user still
   /// decides whether to add the widget in Android's confirmation dialog.
-  static Future<bool> requestPin() async {
+  static Future<bool> requestPin({int columns = 4}) async {
     if (!supported) return false;
     try {
       final location = _current;
       if (location != null) await _publish(location);
-      return await _channel.invokeMethod<bool>('pin') ?? false;
+      return await _channel.invokeMethod<bool>('pin', columns) ?? false;
     } catch (error) {
       debugPrint('Widget pin failed: $error');
       return false;

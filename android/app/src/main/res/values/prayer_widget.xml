@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="prayer_widget_name">Qibli · Prayer Times</string>
+    <string name="prayer_widget_name">Qibli · Prayer Times 4×2</string>
+    <string name="prayer_widget_compact_name">Qibli · Prayer Times 3×2</string>
     <string name="prayer_widget_description">Five daily prayers and the next prayer for your location</string>
     <string name="prayer_widget_empty">Tap to set up prayer times</string>
     <string name="prayer_widget_refresh">Tap to refresh prayer times</string>
@@ -27,11 +28,16 @@
         <item name="android:gravity">center</item>
         <item name="android:maxLines">1</item>
         <item name="android:includeFontPadding">false</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">8sp</item>
+        <item name="android:autoSizeMaxTextSize">11sp</item>
+        <item name="android:autoSizeStepGranularity">1sp</item>
         <item name="android:textSize">11sp</item>
         <item name="android:textColor">#B4CBCD</item>
     </style>
     <style name="WidgetCell.Time">
         <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:autoSizeMaxTextSize">14sp</item>
         <item name="android:textSize">14sp</item>
         <item name="android:textColor">@color/widget_text</item>
     </style>

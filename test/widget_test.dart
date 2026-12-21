@@ -180,17 +180,30 @@ void main() {
     // A previously mounted PrayerScreen can leave a location in memory.
     messenger.setMockMethodCallHandler(channel, (call) async => null);
     await PrayerWidgetService.update(null);
-    final requests = <String>[];
+    final requests = <MethodCall>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
-      requests.add(call.method);
-      return false;
+      requests.add(call);
+      return call.arguments == 3;
     });
     mockPreviewPlayer();
     await tester.pumpWidget(app(const SettingsScreen()));
     await tester.ensureVisible(find.text('Add Widget'));
     await tester.tap(find.text('Add Widget'));
     await tester.pumpAndSettle();
-    expect(requests, ['pin']);
+    expect(requests, isEmpty);
+    await tester.tap(find.text('3×2 · Compact'));
+    await tester.pumpAndSettle();
+    expect(requests.single.method, 'pin');
+    expect(requests.single.arguments, 3);
+    expect(find.textContaining('long-press'), findsNothing);
+
+    await tester.tap(find.text('Add Widget'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('4×2 · Wide'));
+    await tester.pumpAndSettle();
+    expect(requests.last.method, 'pin');
+    expect(requests.last.arguments, 4);
+    expect(find.textContaining('Prayer Times 4×2'), findsOneWidget);
     expect(find.textContaining('long-press'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });

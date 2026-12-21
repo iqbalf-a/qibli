@@ -16,7 +16,10 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-class PrayerWidget : AppWidgetProvider() {
+class CompactPrayerWidget : PrayerWidget()
+
+// Keep the original provider as the single receiver for system events and alarms.
+open class PrayerWidget : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             REFRESH, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
@@ -30,7 +33,9 @@ class PrayerWidget : AppWidgetProvider() {
     }
 
     override fun onDisabled(context: Context) {
-        context.getSystemService(AlarmManager::class.java).cancel(refreshIntent(context))
+        if (!isInstalled(context)) {
+            context.getSystemService(AlarmManager::class.java).cancel(refreshIntent(context))
+        }
     }
 
     companion object {
@@ -40,10 +45,13 @@ class PrayerWidget : AppWidgetProvider() {
             R.id.widget_maghrib, R.id.widget_isha,
         )
 
-        private fun component(context: Context) = ComponentName(context, PrayerWidget::class.java)
+        private fun widgetIds(context: Context): IntArray {
+            val manager = AppWidgetManager.getInstance(context)
+            return manager.getAppWidgetIds(ComponentName(context, PrayerWidget::class.java)) +
+                manager.getAppWidgetIds(ComponentName(context, CompactPrayerWidget::class.java))
+        }
 
-        fun isInstalled(context: Context) =
-            AppWidgetManager.getInstance(context).getAppWidgetIds(component(context)).isNotEmpty()
+        fun isInstalled(context: Context) = widgetIds(context).isNotEmpty()
 
         private fun preferences(context: Context) =
             context.getSharedPreferences("prayer_widget", Context.MODE_PRIVATE)
@@ -53,14 +61,19 @@ class PrayerWidget : AppWidgetProvider() {
             refresh(context)
         }
 
-        fun requestPin(context: Context): Boolean {
+        fun requestPin(context: Context, columns: Int): Boolean {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
             val manager = AppWidgetManager.getInstance(context)
             if (!manager.isRequestPinAppWidgetSupported) return false
             val preview = Bundle().apply {
                 putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, render(context).first)
             }
-            return manager.requestPinAppWidget(component(context), preview, null)
+            val provider = when (columns) {
+                3 -> CompactPrayerWidget::class.java
+                4 -> PrayerWidget::class.java
+                else -> return false
+            }
+            return manager.requestPinAppWidget(ComponentName(context, provider), preview, null)
         }
 
         private fun refreshIntent(context: Context) = PendingIntent.getBroadcast(
@@ -69,9 +82,10 @@ class PrayerWidget : AppWidgetProvider() {
         )
 
         private fun refresh(context: Context) {
-            if (!isInstalled(context)) return
+            val ids = widgetIds(context)
+            if (ids.isEmpty()) return
             val (views, nextChange) = render(context)
-            AppWidgetManager.getInstance(context).updateAppWidget(component(context), views)
+            AppWidgetManager.getInstance(context).updateAppWidget(ids, views)
             // Only one non-wakeup alarm for all copies. No notification permission needed.
             val alarms = context.getSystemService(AlarmManager::class.java)
             val intent = refreshIntent(context)
