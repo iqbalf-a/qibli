@@ -1,4 +1,8 @@
-# qibli
+# Qibli
+
+**[Download the latest stable Android APK](https://github.com/iqbalf-a/qibli/releases/latest)**
+
+Under **Assets**, choose `arm64` for most phones or `armv7` for older 32-bit devices.
 
 A Muslim prayer companion built with Flutter.
 
