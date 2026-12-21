@@ -183,7 +183,7 @@ void main() {
     final requests = <MethodCall>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
       requests.add(call);
-      return call.arguments == 3;
+      return call.arguments != 4;
     });
     mockPreviewPlayer();
     await tester.pumpWidget(app(const SettingsScreen()));
@@ -195,6 +195,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(requests.single.method, 'pin');
     expect(requests.single.arguments, 3);
+    expect(find.textContaining('long-press'), findsNothing);
+
+    await tester.tap(find.text('Add Widget'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('5×2 · Extra Wide'));
+    await tester.pumpAndSettle();
+    expect(requests.last.method, 'pin');
+    expect(requests.last.arguments, 5);
     expect(find.textContaining('long-press'), findsNothing);
 
     await tester.tap(find.text('Add Widget'));

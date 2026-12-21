@@ -2,6 +2,7 @@
 <resources>
     <string name="prayer_widget_name">Qibli · Prayer Times 4×2</string>
     <string name="prayer_widget_compact_name">Qibli · Prayer Times 3×2</string>
+    <string name="prayer_widget_extra_wide_name">Qibli · Prayer Times 5×2</string>
     <string name="prayer_widget_description">Five daily prayers and the next prayer for your location</string>
     <string name="prayer_widget_empty">Tap to set up prayer times</string>
     <string name="prayer_widget_refresh">Tap to refresh prayer times</string>

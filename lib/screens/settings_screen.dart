@@ -171,11 +171,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           color: appTheme.bg2,
                           onSelected: _addWidget,
                           itemBuilder: (_) => [
-                            for (final columns in [3, 4])
+                            for (final (columns, label) in const [
+                              (3, 'Compact'),
+                              (4, 'Wide'),
+                              (5, 'Extra Wide'),
+                            ])
                               PopupMenuItem<int>(
                                 value: columns,
                                 child: Text(
-                                  columns == 3 ? '3×2 · Compact' : '4×2 · Wide',
+                                  '$columns×2 · $label',
                                   style: appTheme.bodyMedium(appTheme.text),
                                 ),
                               ),

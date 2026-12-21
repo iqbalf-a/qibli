@@ -17,6 +17,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 class CompactPrayerWidget : PrayerWidget()
+class ExtraWidePrayerWidget : PrayerWidget()
 
 // Keep the original provider as the single receiver for system events and alarms.
 open class PrayerWidget : AppWidgetProvider() {
@@ -45,10 +46,17 @@ open class PrayerWidget : AppWidgetProvider() {
             R.id.widget_maghrib, R.id.widget_isha,
         )
 
+        private val providers = mapOf(
+            3 to CompactPrayerWidget::class.java,
+            4 to PrayerWidget::class.java,
+            5 to ExtraWidePrayerWidget::class.java,
+        )
+
         private fun widgetIds(context: Context): IntArray {
             val manager = AppWidgetManager.getInstance(context)
-            return manager.getAppWidgetIds(ComponentName(context, PrayerWidget::class.java)) +
-                manager.getAppWidgetIds(ComponentName(context, CompactPrayerWidget::class.java))
+            return providers.values.fold(intArrayOf()) { ids, provider ->
+                ids + manager.getAppWidgetIds(ComponentName(context, provider))
+            }
         }
 
         fun isInstalled(context: Context) = widgetIds(context).isNotEmpty()
@@ -65,13 +73,9 @@ open class PrayerWidget : AppWidgetProvider() {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
             val manager = AppWidgetManager.getInstance(context)
             if (!manager.isRequestPinAppWidgetSupported) return false
+            val provider = providers[columns] ?: return false
             val preview = Bundle().apply {
                 putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, render(context).first)
-            }
-            val provider = when (columns) {
-                3 -> CompactPrayerWidget::class.java
-                4 -> PrayerWidget::class.java
-                else -> return false
             }
             return manager.requestPinAppWidget(ComponentName(context, provider), preview, null)
         }
