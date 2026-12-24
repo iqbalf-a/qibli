@@ -59,10 +59,32 @@ class NotificationService {
       playSound: true,
     );
 
-    await _plugin
-        .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
-        ?.createNotificationChannel(soundChannel);
+    final android = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    if (android == null) return;
+    await android.createNotificationChannel(soundChannel);
+    await _deleteLegacyAdhanChannels(android);
+  }
+
+  /// Builds before the native adhan player used one sounding channel per
+  /// adhan recording. AdhanService now plays through its own silent
+  /// "prayer_adhan_playback" channel, so drop the old ones; otherwise
+  /// Android's notification settings list duplicate "Prayer Adhan" entries.
+  /// Deleting a channel that doesn't exist does nothing.
+  static Future<void> _deleteLegacyAdhanChannels(
+    AndroidFlutterLocalNotificationsPlugin android,
+  ) async {
+    final legacy = [
+      'prayer_adhan',
+      for (final sound in adhanSounds) 'prayer_adhan_${sound['key']}',
+    ];
+    for (final id in legacy) {
+      try {
+        await android.deleteNotificationChannel(id);
+      } catch (error) {
+        debugPrint('Could not delete channel $id: $error');
+      }
+    }
   }
 
   static Future<bool> _canScheduleExactAlarms() async {

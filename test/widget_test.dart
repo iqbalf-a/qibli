@@ -108,6 +108,7 @@ void main() {
       if (call.method == 'canScheduleExactNotifications') {
         return canScheduleExact;
       }
+      if (call.method == 'initialize') return true;
       return null;
     });
   });
@@ -386,6 +387,21 @@ void main() {
     );
     expect(adhanCalls.last.method, 'replace');
     expect(jsonDecode(adhanCalls.last.arguments as String), isEmpty);
+  });
+
+  test('init removes the old per-sound adhan channels', () async {
+    await NotificationService.init();
+    final deleted = calls
+        .where((call) => call.method == 'deleteNotificationChannel')
+        .map((call) => call.arguments)
+        .toSet();
+    expect(deleted, {
+      'prayer_adhan',
+      for (final sound in adhanSounds) 'prayer_adhan_${sound['key']}',
+    });
+    // The channels still in use are created, never deleted.
+    expect(deleted, isNot(contains('prayer_sound')));
+    expect(deleted, isNot(contains('prayer_adhan_playback')));
   });
 
   test('test adhan follows the selected sound without replacing prayer alarms',
