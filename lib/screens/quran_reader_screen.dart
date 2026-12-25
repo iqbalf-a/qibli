@@ -748,10 +748,11 @@ class _PageLayout {
     return words;
   }
 
-  TextSpan _wordSpan(_Word word, double font) {
+  TextSpan _wordSpan(_Word word, double font, [double stretch = 1]) {
     final ayah = word.endsAyah;
     return TextSpan(
-      style: _arabic(font, appTheme.text, _lineHeight),
+      // Keep the line's height when its words are resized.
+      style: _arabic(font * stretch, appTheme.text, _lineHeight / stretch),
       children: [
         TextSpan(
           text: word.text,
@@ -814,33 +815,96 @@ class _PageLayout {
     return reference * _scaled(font);
   }
 
-  /// Splits [words] into lines that fit [width] and are as even in length
-  /// as possible, so no line, the last one included, is left short.
-  /// Returns where each line starts, plus the end.
+  /// How much a line's words may grow or shrink to fill the width, so
+  /// that little of it is left to the spaces, as a printed mushaf
+  /// stretches its letters rather than its spaces.
+  static const _minStretch = 0.92;
+  static const _maxStretch = 1.08;
+
+  /// The size factor for words of total [words] width and [gaps] of
+  /// space on a line [width] wide.
+  double _stretch(double words, double gaps, double width) {
+    return ((width - gaps) / words).clamp(_minStretch, _maxStretch);
+  }
+
+  /// A line's word size, rounded to a quarter point. The web renderer
+  /// drops some ayah markers at arbitrary fractional sizes.
+  double _lineFont(double font, double stretch) {
+    final size = (font * stretch * 4).floorToDouble() / 4;
+    return size < font * _minStretch ? font * _minStretch : size;
+  }
+
+  /// Splits [words] into as few lines as fit [width], then shares the
+  /// words out so those lines are as even as possible. Returns where each
+  /// line starts, plus the end.
   List<int> _breaks(List<_Word> words, double font, double width) {
     final count = words.length;
     final widths = [for (final word in words) _wordWidth(word, font)];
     final gap = textScaler.scale(font) * _minGap;
-    final cost = List<double>.filled(count + 1, double.infinity);
-    final from = List<int>.filled(count + 1, 0);
-    cost[count] = 0;
-    for (var start = count - 1; start >= 0; start--) {
-      var used = -gap;
-      for (var end = start + 1; end <= count; end++) {
-        used += widths[end - 1] + gap;
-        final slack = width - used;
-        // A word too wide for any line still gets a line of its own.
-        if (slack < 0 && end > start + 1) break;
-        final total = slack * slack + cost[end];
-        if (total < cost[start]) {
-          cost[start] = total;
-          from[start] = end;
+
+    // The fewest lines: fill each line as far as it goes, letting its
+    // words shrink as far as they may.
+    var lineCount = 1;
+    var sum = 0.0;
+    var inLine = 0;
+    for (var i = 0; i < count; i++) {
+      final fits = (sum + widths[i]) * _minStretch + inLine * gap <= width;
+      if (inLine == 0 || fits) {
+        sum += widths[i];
+        inLine++;
+      } else {
+        lineCount++;
+        sum = widths[i];
+        inLine = 1;
+      }
+    }
+    if (lineCount <= 1) return [0, count];
+
+    // The most even split into exactly that many lines: what the words
+    // cannot fill is left to the spaces, and costs most; changing the
+    // word size costs a little.
+    double lineCost(double sum, int gaps) {
+      final spaces = gaps * gap;
+      if (sum * _minStretch + spaces > width) return double.infinity;
+      final stretch = _stretch(sum, spaces, width);
+      final slack = width - sum * stretch - spaces;
+      final change = sum * (stretch - 1);
+      return slack * slack + 0.25 * change * change;
+    }
+
+    final cost = List.generate(
+      lineCount + 1,
+      (_) => List<double>.filled(count + 1, double.infinity),
+    );
+    final next = List.generate(
+      lineCount + 1,
+      (_) => List<int>.filled(count + 1, count),
+    );
+    cost[0][count] = 0;
+    for (var k = 1; k <= lineCount; k++) {
+      for (var start = count - 1; start >= 0; start--) {
+        var sum = 0.0;
+        for (var end = start + 1; end <= count; end++) {
+          sum += widths[end - 1];
+          var line = lineCost(sum, end - start - 1);
+          if (line == double.infinity) {
+            // A word too wide for any line still gets a line of its own.
+            if (end > start + 1) break;
+            line = 0;
+          }
+          final rest = cost[k - 1][end];
+          if (rest == double.infinity) continue;
+          if (line + rest < cost[k][start]) {
+            cost[k][start] = line + rest;
+            next[k][start] = end;
+          }
         }
       }
     }
+    if (cost[lineCount][0] == double.infinity) return [0, count];
     final breaks = [0];
-    while (breaks.last < count) {
-      breaks.add(from[breaks.last]);
+    for (var k = lineCount; k > 0; k--) {
+      breaks.add(next[k][breaks.last]);
     }
     return breaks;
   }
@@ -903,21 +967,31 @@ class _PageLayout {
     return low;
   }
 
-  /// The lines of a paragraph, each spread over the full width.
+  /// The lines of a paragraph, each filling the full width.
   List<Widget> lines(List<QuranPosition> ayahs, double font, double width) {
     final words = _words(ayahs);
     final breaks = _breaks(words, font, width);
-    return [
-      for (var line = 0; line + 1 < breaks.length; line++)
+    final gap = textScaler.scale(font) * _minGap;
+    final result = <Widget>[];
+    for (var line = 0; line + 1 < breaks.length; line++) {
+      final start = breaks[line];
+      final end = breaks[line + 1];
+      var sum = 0.0;
+      for (var i = start; i < end; i++) {
+        sum += _wordWidth(words[i], font);
+      }
+      final stretch =
+          _lineFont(font, _stretch(sum, (end - start - 1) * gap, width)) / font;
+      result.add(
         Row(
           textDirection: TextDirection.rtl,
-          mainAxisAlignment: breaks[line + 1] - breaks[line] > 1
+          mainAxisAlignment: end - start > 1
               ? MainAxisAlignment.spaceBetween
               : MainAxisAlignment.center,
           children: [
-            for (var i = breaks[line]; i < breaks[line + 1]; i++)
+            for (var i = start; i < end; i++)
               Text.rich(
-                _wordSpan(words[i], font),
+                _wordSpan(words[i], font, stretch),
                 textDirection: TextDirection.rtl,
                 maxLines: 1,
                 softWrap: false,
@@ -925,7 +999,9 @@ class _PageLayout {
               ),
           ],
         ),
-    ];
+      );
+    }
+    return result;
   }
 
   Widget banner(Surah surah, double font) {
