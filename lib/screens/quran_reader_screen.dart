@@ -635,26 +635,33 @@ class _MushafPage extends StatelessWidget {
                     box.maxWidth,
                     box.maxHeight,
                   );
-                  final body = Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final block in blocks)
-                        if (block.banner case final surah?)
-                          layout.banner(surah, font)
-                        else
-                          layout.paragraph(block.ayahs, font),
-                    ],
-                  );
+                  final height = layout.height(blocks, font, box.maxWidth);
+                  final children = [
+                    for (final block in blocks)
+                      if (block.banner case final surah?)
+                        layout.banner(surah, font)
+                      else
+                        ...layout.lines(block.ayahs, font, box.maxWidth),
+                  ];
                   // Only a very small screen or a large system text size
                   // can still overflow; scroll then, rather than clip.
-                  return layout.height(blocks, font, box.maxWidth) > box.maxHeight
-                      ? SingleChildScrollView(
-                          child: body,
-                        )
-                      : Center(
-                          child: body,
-                        );
+                  if (height > box.maxHeight) {
+                    return SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: children,
+                      ),
+                    );
+                  }
+                  // A full page spreads its lines over the whole height, as
+                  // in print; a short one, like the last page, sits centered.
+                  return Column(
+                    mainAxisAlignment: font < _maxPageFont
+                        ? MainAxisAlignment.spaceBetween
+                        : MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: children,
+                  );
                 },
               ),
             ),
@@ -676,9 +683,16 @@ class _MushafPage extends StatelessWidget {
   }
 }
 
-/// Builds a page's banners and paragraphs at a given Arabic size, and
-/// measures them with the same styles, so the measured height is the
-/// height on screen.
+/// A word of a page, with the ayah marker after it when it ends an ayah.
+typedef _Word = ({String text, int? endsAyah});
+
+/// Builds a page's banners and lines at a given Arabic size, and measures
+/// them with the same styles, so the measured height is the height on
+/// screen.
+///
+/// Like a printed mushaf, every line runs from edge to edge: the words of
+/// a paragraph are split into lines of even length, and each line spreads
+/// its words over the full width, the last line included.
 class _PageLayout {
   final Quran quran;
   final AppTheme appTheme;
@@ -695,6 +709,16 @@ class _PageLayout {
   static const _bannerPadding = AppSpacing.sm;
   static const _bannerInset = 6.0;
   static const _bannerBorder = 1.0;
+  static const _lineHeight = 1.95;
+
+  /// Words are measured once at this size; widths scale with the size.
+  static const _referenceFont = 100.0;
+
+  /// The least space between two words, as a share of the font size.
+  static const _minGap = 0.28;
+
+  final _widths = <String, double>{};
+  double? _referenceLineHeight;
 
   String get _bismillah => quran.surahs.first.ayahs.first.arabic;
 
@@ -709,35 +733,122 @@ class _PageLayout {
     );
   }
 
-  TextSpan _paragraphSpan(List<QuranPosition> ayahs, double font) {
+  List<_Word> _words(List<QuranPosition> ayahs) {
+    final words = <_Word>[];
+    for (final position in ayahs) {
+      final parts = quran.ayahAt(position).arabic.split(' ')
+        ..removeWhere((part) => part.isEmpty);
+      for (var i = 0; i < parts.length; i++) {
+        words.add((
+          text: parts[i],
+          endsAyah: i == parts.length - 1 ? position.ayah : null,
+        ));
+      }
+    }
+    return words;
+  }
+
+  TextSpan _wordSpan(_Word word, double font) {
+    final ayah = word.endsAyah;
     return TextSpan(
-      style: _arabic(font, appTheme.text, 1.95),
+      style: _arabic(font, appTheme.text, _lineHeight),
       children: [
-        for (final position in ayahs) ...[
+        TextSpan(
+          text: word.text,
+        ),
+        if (ayah != null)
           TextSpan(
-            text: '${quran.ayahAt(position).arabic} ',
-          ),
-          TextSpan(
-            text: '\u06dd${arabicDigits(position.ayah)} ',
+            text: ' \u06dd${arabicDigits(ayah)}',
             style: TextStyle(
               color: appTheme.accent,
             ),
           ),
-        ],
       ],
     );
+  }
+
+  TextPainter _painter(InlineSpan span, TextAlign align, TextScaler scaler) {
+    return TextPainter(
+      text: span,
+      textAlign: align,
+      textDirection: TextDirection.rtl,
+      textScaler: scaler,
+      textHeightBehavior: base.textHeightBehavior,
+    );
+  }
+
+  double _scaled(double font) => textScaler.scale(font) / _referenceFont;
+
+  double _wordWidth(_Word word, double font) {
+    final key = '${word.text}|${word.endsAyah}';
+    final width = _widths.putIfAbsent(key, () {
+      final painter = _painter(
+        _wordSpan(word, _referenceFont),
+        TextAlign.start,
+        TextScaler.noScaling,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width;
+    });
+    return width * _scaled(font);
+  }
+
+  double _lineHeightAt(double font) {
+    final reference = _referenceLineHeight ??= () {
+      final painter = _painter(
+        _wordSpan(
+          (
+            text: _bismillah.split(' ').first,
+            endsAyah: 1,
+          ),
+          _referenceFont,
+        ),
+        TextAlign.start,
+        TextScaler.noScaling,
+      )..layout();
+      final height = painter.height;
+      painter.dispose();
+      return height;
+    }();
+    return reference * _scaled(font);
+  }
+
+  /// Splits [words] into lines that fit [width] and are as even in length
+  /// as possible, so no line, the last one included, is left short.
+  /// Returns where each line starts, plus the end.
+  List<int> _breaks(List<_Word> words, double font, double width) {
+    final count = words.length;
+    final widths = [for (final word in words) _wordWidth(word, font)];
+    final gap = textScaler.scale(font) * _minGap;
+    final cost = List<double>.filled(count + 1, double.infinity);
+    final from = List<int>.filled(count + 1, 0);
+    cost[count] = 0;
+    for (var start = count - 1; start >= 0; start--) {
+      var used = -gap;
+      for (var end = start + 1; end <= count; end++) {
+        used += widths[end - 1] + gap;
+        final slack = width - used;
+        // A word too wide for any line still gets a line of its own.
+        if (slack < 0 && end > start + 1) break;
+        final total = slack * slack + cost[end];
+        if (total < cost[start]) {
+          cost[start] = total;
+          from[start] = end;
+        }
+      }
+    }
+    final breaks = [0];
+    while (breaks.last < count) {
+      breaks.add(from[breaks.last]);
+    }
+    return breaks;
   }
 
   bool _hasBismillah(Surah surah) => surah.number != 1 && surah.number != 9;
 
   double _textHeight(InlineSpan span, double width, TextAlign align) {
-    final painter = TextPainter(
-      text: span,
-      textAlign: align,
-      textDirection: TextDirection.rtl,
-      textScaler: textScaler,
-      textHeightBehavior: base.textHeightBehavior,
-    )..layout(maxWidth: width);
+    final painter = _painter(span, align, textScaler)..layout(maxWidth: width);
     final height = painter.height;
     painter.dispose();
     return height;
@@ -748,11 +859,8 @@ class _PageLayout {
     for (final block in blocks) {
       final surah = block.banner;
       if (surah == null) {
-        total += _textHeight(
-          _paragraphSpan(block.ayahs, font),
-          width,
-          TextAlign.justify,
-        );
+        final lineCount = _breaks(_words(block.ayahs), font, width).length - 1;
+        total += lineCount * _lineHeightAt(font);
         continue;
       }
       total += 2 * (_bannerPadding + _bannerInset + _bannerBorder);
@@ -795,12 +903,29 @@ class _PageLayout {
     return low;
   }
 
-  Widget paragraph(List<QuranPosition> ayahs, double font) {
-    return Text.rich(
-      _paragraphSpan(ayahs, font),
-      textAlign: TextAlign.justify,
-      textDirection: TextDirection.rtl,
-    );
+  /// The lines of a paragraph, each spread over the full width.
+  List<Widget> lines(List<QuranPosition> ayahs, double font, double width) {
+    final words = _words(ayahs);
+    final breaks = _breaks(words, font, width);
+    return [
+      for (var line = 0; line + 1 < breaks.length; line++)
+        Row(
+          textDirection: TextDirection.rtl,
+          mainAxisAlignment: breaks[line + 1] - breaks[line] > 1
+              ? MainAxisAlignment.spaceBetween
+              : MainAxisAlignment.center,
+          children: [
+            for (var i = breaks[line]; i < breaks[line + 1]; i++)
+              Text.rich(
+                _wordSpan(words[i], font),
+                textDirection: TextDirection.rtl,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.visible,
+              ),
+          ],
+        ),
+    ];
   }
 
   Widget banner(Surah surah, double font) {
