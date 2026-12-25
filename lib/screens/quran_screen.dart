@@ -10,7 +10,7 @@ import 'quran_reader_screen.dart';
 
 const quranArabicFont = 'AmiriQuran';
 
-/// The Quran tab: last read, then the surahs or the 30 juz.
+/// The Quran tab: where reading continues, then the surahs or the 30 juz.
 class QuranScreen extends StatefulWidget {
   const QuranScreen({super.key});
 
@@ -21,7 +21,7 @@ class QuranScreen extends StatefulWidget {
 enum _ListMode { surah, juz }
 
 class _QuranScreenState extends State<QuranScreen> {
-  late Future<List<Surah>> _surahs = QuranService.load();
+  late Future<Quran> _quran = QuranService.load();
   _ListMode _mode = _ListMode.surah;
 
   @override
@@ -30,13 +30,12 @@ class _QuranScreenState extends State<QuranScreen> {
     QuranService.loadLastRead();
   }
 
-  void _open(List<Surah> surahs, QuranPosition position) {
+  void _open(Quran quran, QuranPosition position) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => QuranReaderScreen(
-          surahs: surahs,
-          surahNumber: position.surah,
-          ayah: position.ayah,
+          quran: quran,
+          position: position,
         ),
       ),
     );
@@ -49,10 +48,10 @@ class _QuranScreenState extends State<QuranScreen> {
     return Scaffold(
       backgroundColor: appTheme.bg0,
       body: SafeArea(
-        child: FutureBuilder<List<Surah>>(
-          future: _surahs,
+        child: FutureBuilder<Quran>(
+          future: _quran,
           builder: (context, snapshot) {
-            final surahs = snapshot.data;
+            final quran = snapshot.data;
             return CustomScrollView(
               slivers: [
                 SliverToBoxAdapter(
@@ -62,7 +61,7 @@ class _QuranScreenState extends State<QuranScreen> {
                   SliverToBoxAdapter(
                     child: _buildError(appTheme),
                   )
-                else if (surahs == null)
+                else if (quran == null)
                   const SliverToBoxAdapter(
                     child: Padding(
                       padding: EdgeInsets.all(AppSpacing.xl),
@@ -71,58 +70,93 @@ class _QuranScreenState extends State<QuranScreen> {
                       ),
                     ),
                   )
-                else ...[
-                  SliverToBoxAdapter(
-                    child: ValueListenableBuilder<QuranPosition?>(
-                      valueListenable: QuranService.lastRead,
-                      builder: (context, position, _) => position == null
-                          ? const SizedBox.shrink()
-                          : _LastReadCard(
-                              appTheme: appTheme,
-                              surah: surahs[position.surah - 1],
-                              position: position,
-                              onContinue: () => _open(
-                                surahs,
-                                position,
-                              ),
+                else
+                  ValueListenableBuilder<QuranPosition?>(
+                    valueListenable: QuranService.lastRead,
+                    builder: (context, lastRead, _) => SliverMainAxisGroup(
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: _ReadingCard(
+                            appTheme: appTheme,
+                            quran: quran,
+                            lastRead: lastRead,
+                            onOpen: (position) => _open(
+                              quran,
+                              position,
                             ),
+                          ),
+                        ),
+                        SliverToBoxAdapter(
+                          child: _SectionHeader(
+                            appTheme: appTheme,
+                            label: _mode == _ListMode.surah ? 'SURAHS' : 'JUZ',
+                            meta: _mode == _ListMode.surah ? '114 surahs' : '30 juz',
+                          ),
+                        ),
+                        SliverPadding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.lg,
+                          ),
+                          sliver: _mode == _ListMode.surah
+                              ? _buildSurahList(appTheme, quran, lastRead)
+                              : _buildJuzList(appTheme, quran, lastRead),
+                        ),
+                        SliverToBoxAdapter(
+                          child: _buildAttribution(appTheme),
+                        ),
+                      ],
                     ),
                   ),
-                  if (_mode == _ListMode.surah)
-                    SliverList.builder(
-                      itemCount: surahs.length,
-                      itemBuilder: (context, index) => _SurahTile(
-                        appTheme: appTheme,
-                        surah: surahs[index],
-                        onTap: () => _open(
-                          surahs,
-                          (surah: index + 1, ayah: 1),
-                        ),
-                      ),
-                    )
-                  else
-                    SliverList.builder(
-                      itemCount: juzStarts.length,
-                      itemBuilder: (context, index) => _JuzTile(
-                        appTheme: appTheme,
-                        juz: index + 1,
-                        surah: surahs[juzStarts[index].surah - 1],
-                        start: juzStarts[index],
-                        onTap: () => _open(
-                          surahs,
-                          juzStarts[index],
-                        ),
-                      ),
-                    ),
-                  SliverToBoxAdapter(
-                    child: _buildAttribution(appTheme),
-                  ),
-                ],
               ],
             );
           },
         ),
       ),
+    );
+  }
+
+  Widget _buildSurahList(AppTheme appTheme, Quran quran, QuranPosition? lastRead) {
+    return SliverList.builder(
+      itemCount: quran.surahs.length,
+      itemBuilder: (context, index) {
+        final surah = quran.surahs[index];
+        return _QuranRow(
+          appTheme: appTheme,
+          number: surah.number,
+          title: surah.latinName,
+          subtitle: '${surah.meaning} · ${surah.ayahs.length} ayahs · '
+              '${surah.meccan ? 'Meccan' : 'Medinan'}',
+          arabic: surah.arabicName,
+          highlighted: lastRead?.surah == surah.number,
+          onTap: () => _open(
+            quran,
+            (surah: surah.number, ayah: 1),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildJuzList(AppTheme appTheme, Quran quran, QuranPosition? lastRead) {
+    final readingJuz = lastRead == null ? null : juzOf(lastRead);
+    return SliverList.builder(
+      itemCount: juzStarts.length,
+      itemBuilder: (context, index) {
+        final start = juzStarts[index];
+        final surah = quran.surahOf(start);
+        return _QuranRow(
+          appTheme: appTheme,
+          number: index + 1,
+          title: 'Juz ${index + 1}',
+          subtitle: '${surah.latinName} ${start.ayah} · Page ${quran.pageOf(start)}',
+          arabic: surah.arabicName,
+          highlighted: readingJuz == index + 1,
+          onTap: () => _open(
+            quran,
+            start,
+          ),
+        );
+      },
     );
   }
 
@@ -145,29 +179,11 @@ class _QuranScreenState extends State<QuranScreen> {
               color: appTheme.text,
             ),
           ),
-          Container(
-            decoration: BoxDecoration(
-              color: appTheme.toggleTrackBg,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            padding: const EdgeInsets.all(3),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _ModeButton(
-                  label: 'Surah',
-                  isActive: _mode == _ListMode.surah,
-                  appTheme: appTheme,
-                  onTap: () => setState(() => _mode = _ListMode.surah),
-                ),
-                _ModeButton(
-                  label: 'Juz',
-                  isActive: _mode == _ListMode.juz,
-                  appTheme: appTheme,
-                  onTap: () => setState(() => _mode = _ListMode.juz),
-                ),
-              ],
-            ),
+          QuranModeToggle(
+            appTheme: appTheme,
+            labels: const ['Surah', 'Juz'],
+            selected: _mode.index,
+            onSelect: (index) => setState(() => _mode = _ListMode.values[index]),
           ),
         ],
       ),
@@ -187,7 +203,7 @@ class _QuranScreenState extends State<QuranScreen> {
           BorderIconButton(
             appTheme: appTheme,
             label: 'TRY AGAIN',
-            onTap: () => setState(() => _surahs = QuranService.load()),
+            onTap: () => setState(() => _quran = QuranService.load()),
           ),
         ],
       ),
@@ -206,7 +222,8 @@ class _QuranScreenState extends State<QuranScreen> {
         'Uthmani text and the Indonesian Ministry of Religious Affairs '
         'translation from The Noble Qur\'an Encyclopedia (quranenc.com), '
         'via quran-json by Risan Bagja Pradana, CC BY-SA 4.0. '
-        'Footnote numbers are removed. Font: Amiri Quran, SIL Open Font License.',
+        'Footnote numbers are removed. Madani pages from quran-meta (MIT). '
+        'Font: Amiri Quran, SIL Open Font License.',
         textAlign: TextAlign.center,
         style: GoogleFonts.inter(
           fontSize: 10,
@@ -218,78 +235,126 @@ class _QuranScreenState extends State<QuranScreen> {
   }
 }
 
-class _LastReadCard extends StatelessWidget {
+/// Same card as the next prayer on Prayer: where reading continues.
+class _ReadingCard extends StatelessWidget {
   final AppTheme appTheme;
-  final Surah surah;
-  final QuranPosition position;
-  final VoidCallback onContinue;
+  final Quran quran;
+  final QuranPosition? lastRead;
+  final ValueChanged<QuranPosition> onOpen;
 
-  const _LastReadCard({
+  const _ReadingCard({
     required this.appTheme,
-    required this.surah,
-    required this.position,
-    required this.onContinue,
+    required this.quran,
+    required this.lastRead,
+    required this.onOpen,
   });
 
   @override
   Widget build(BuildContext context) {
+    final position = lastRead ?? (surah: 1, ayah: 1);
+    final surah = quran.surahOf(position);
+    final progress = lastRead == null
+        ? 0.0
+        : (quran.indexOf(position) + 1) / quran.ayahCount;
+
     return GestureDetector(
-      onTap: onContinue,
-      child: ThemedCard(
-        appTheme: appTheme,
-        borderRadius: 16,
+      onTap: () => onOpen(position),
+      child: Container(
         margin: const EdgeInsets.fromLTRB(
           AppSpacing.lg,
           0,
           AppSpacing.lg,
-          AppSpacing.md,
+          AppSpacing.sm,
         ),
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: Row(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        decoration: quranCardDecoration(appTheme),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: appTheme.accent.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(
-                Icons.bookmark_outline,
-                size: 18,
-                color: appTheme.accent,
-              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        lastRead == null ? 'START READING' : 'LAST READ',
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: appTheme.accent,
+                          letterSpacing: 1.5,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        surah.latinName,
+                        style: GoogleFonts.nunito(
+                          fontSize: 28,
+                          fontWeight: FontWeight.w600,
+                          color: appTheme.text,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Ayah ${position.ayah} · Juz ${juzOf(position)} · '
+                        'Page ${quran.pageOf(position)}',
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: appTheme.textDim,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Text(
+                  surah.arabicName,
+                  textDirection: TextDirection.rtl,
+                  style: TextStyle(
+                    fontFamily: quranArabicFont,
+                    fontSize: 34,
+                    color: appTheme.accent,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'LAST READ',
-                    style: appTheme.labelSmall(appTheme.textMute),
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(2),
+                        child: LinearProgressIndicator(
+                          value: progress,
+                          minHeight: 4,
+                          backgroundColor: appTheme.bg3,
+                          color: appTheme.accent,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '${(progress * 100).floor()}% of the Quran',
+                        style: GoogleFonts.inter(
+                          fontSize: 10,
+                          color: appTheme.textMute,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    '${surah.latinName} · Ayah ${position.ayah}',
-                    style: GoogleFonts.inter(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: appTheme.text,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Juz ${juzOf(position)}',
-                    style: appTheme.bodySmall(appTheme.textMute),
-                  ),
-                ],
-              ),
-            ),
-            BorderIconButton(
-              appTheme: appTheme,
-              label: 'CONTINUE',
-              onTap: onContinue,
+                ),
+                const SizedBox(width: AppSpacing.md),
+                BorderIconButton(
+                  appTheme: appTheme,
+                  label: lastRead == null ? 'OPEN' : 'CONTINUE',
+                  onTap: () => onOpen(position),
+                ),
+              ],
             ),
           ],
         ),
@@ -298,64 +363,111 @@ class _LastReadCard extends StatelessWidget {
   }
 }
 
-class _NumberBadge extends StatelessWidget {
-  final AppTheme appTheme;
-  final int number;
+/// The hero card decoration used across Prayer and the Quran screens.
+BoxDecoration quranCardDecoration(AppTheme appTheme) {
+  return BoxDecoration(
+    gradient: LinearGradient(
+      colors: appTheme.cardGradient,
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+    ),
+    borderRadius: BorderRadius.circular(12),
+    border: Border.all(
+      color: appTheme.cardBorder,
+    ),
+    boxShadow: [
+      BoxShadow(
+        color: appTheme.shadow.withValues(alpha: appTheme.cardShadowOpacity),
+        blurRadius: appTheme.cardShadowRadius,
+        offset: Offset(
+          0,
+          appTheme.cardShadowOffsetY,
+        ),
+      ),
+    ],
+  );
+}
 
-  const _NumberBadge({
+/// Same as the "NOTABLE DAYS" heading on Calendar.
+class _SectionHeader extends StatelessWidget {
+  final AppTheme appTheme;
+  final String label;
+  final String meta;
+
+  const _SectionHeader({
     required this.appTheme,
-    required this.number,
+    required this.label,
+    required this.meta,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 36,
-      height: 36,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: appTheme.rowIconBg,
-        borderRadius: BorderRadius.circular(10),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.lg,
+        AppSpacing.lg,
+        AppSpacing.xs,
       ),
-      child: Text(
-        '$number',
-        style: GoogleFonts.inter(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: appTheme.textDim,
-        ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            label,
+            style: GoogleFonts.inter(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: appTheme.accentSoft,
+              letterSpacing: 1,
+            ),
+          ),
+          Text(
+            meta,
+            style: GoogleFonts.inter(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: appTheme.textMute,
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _QuranTile extends StatelessWidget {
+/// A row like the Calendar lists; the one being read is highlighted.
+class _QuranRow extends StatelessWidget {
   final AppTheme appTheme;
   final int number;
   final String title;
   final String subtitle;
   final String arabic;
+  final bool highlighted;
   final VoidCallback onTap;
 
-  const _QuranTile({
+  const _QuranRow({
     required this.appTheme,
     required this.number,
     required this.title,
     required this.subtitle,
     required this.arabic,
+    required this.highlighted,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.lg,
-          vertical: 10,
+          vertical: 8,
+          horizontal: 6,
         ),
         decoration: BoxDecoration(
+          color: highlighted ? appTheme.bg3 : Colors.transparent,
+          borderRadius: highlighted ? BorderRadius.circular(8) : null,
           border: Border(
             bottom: BorderSide(
               color: appTheme.line,
@@ -364,29 +476,39 @@ class _QuranTile extends StatelessWidget {
         ),
         child: Row(
           children: [
-            _NumberBadge(
-              appTheme: appTheme,
-              number: number,
+            SizedBox(
+              width: 30,
+              child: Text(
+                '$number',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: highlighted ? appTheme.accent : appTheme.textMute,
+                ),
+              ),
             ),
-            const SizedBox(width: AppSpacing.md),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.inter(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
                       color: appTheme.text,
                     ),
                   ),
-                  const SizedBox(height: 2),
                   Text(
                     subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: appTheme.bodySmall(appTheme.textMute),
+                    style: GoogleFonts.inter(
+                      fontSize: 10,
+                      color: appTheme.textMute,
+                    ),
                   ),
                 ],
               ),
@@ -397,8 +519,8 @@ class _QuranTile extends StatelessWidget {
               textDirection: TextDirection.rtl,
               style: TextStyle(
                 fontFamily: quranArabicFont,
-                fontSize: 22,
-                color: appTheme.accent,
+                fontSize: 20,
+                color: highlighted ? appTheme.accent : appTheme.textDim,
               ),
             ),
           ],
@@ -408,102 +530,64 @@ class _QuranTile extends StatelessWidget {
   }
 }
 
-class _SurahTile extends StatelessWidget {
+/// The pill toggle used by Calendar's Gregorian / Hijri switch.
+class QuranModeToggle extends StatelessWidget {
   final AppTheme appTheme;
-  final Surah surah;
-  final VoidCallback onTap;
+  final List<String> labels;
+  final int selected;
+  final ValueChanged<int> onSelect;
 
-  const _SurahTile({
+  const QuranModeToggle({
+    super.key,
     required this.appTheme,
-    required this.surah,
-    required this.onTap,
+    required this.labels,
+    required this.selected,
+    required this.onSelect,
   });
 
   @override
   Widget build(BuildContext context) {
-    return _QuranTile(
-      appTheme: appTheme,
-      number: surah.number,
-      title: surah.latinName,
-      subtitle: '${surah.meaning} · ${surah.ayahs.length} ayahs · '
-          '${surah.meccan ? 'Meccan' : 'Medinan'}',
-      arabic: surah.arabicName,
-      onTap: onTap,
-    );
-  }
-}
-
-class _JuzTile extends StatelessWidget {
-  final AppTheme appTheme;
-  final int juz;
-  final Surah surah;
-  final QuranPosition start;
-  final VoidCallback onTap;
-
-  const _JuzTile({
-    required this.appTheme,
-    required this.juz,
-    required this.surah,
-    required this.start,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return _QuranTile(
-      appTheme: appTheme,
-      number: juz,
-      title: 'Juz $juz',
-      subtitle: 'Starts at ${surah.latinName} ${start.ayah}',
-      arabic: surah.arabicName,
-      onTap: onTap,
-    );
-  }
-}
-
-class _ModeButton extends StatelessWidget {
-  final String label;
-  final bool isActive;
-  final AppTheme appTheme;
-  final VoidCallback onTap;
-
-  const _ModeButton({
-    required this.label,
-    required this.isActive,
-    required this.appTheme,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: 18,
-          vertical: 8,
-        ),
-        decoration: BoxDecoration(
-          color: isActive ? appTheme.toggleThumbBg : Colors.transparent,
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: isActive
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.12),
-                    blurRadius: 3,
-                    offset: const Offset(0, 1),
+    return Container(
+      decoration: BoxDecoration(
+        color: appTheme.toggleTrackBg,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      padding: const EdgeInsets.all(3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var index = 0; index < labels.length; index++)
+            GestureDetector(
+              onTap: () => onSelect(index),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: index == selected ? appTheme.toggleThumbBg : Colors.transparent,
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: index == selected
+                      ? [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.12),
+                            blurRadius: 3,
+                            offset: const Offset(0, 1),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Text(
+                  labels[index],
+                  style: GoogleFonts.inter(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: index == selected ? appTheme.accent : appTheme.textMute,
                   ),
-                ]
-              : null,
-        ),
-        child: Text(
-          label,
-          style: GoogleFonts.inter(
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
-            color: isActive ? appTheme.accent : appTheme.textMute,
-          ),
-        ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

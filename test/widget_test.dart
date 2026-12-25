@@ -504,36 +504,49 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('Quran opens a juz, follows the translation setting and remembers it',
+  testWidgets('Quran opens a juz, switches to pages and remembers where reading stopped',
       (tester) async {
     await prepareScreen();
     QuranService.reset();
-    final surahs = (await tester.runAsync(QuranService.load))!;
+    final quran = (await tester.runAsync(QuranService.load))!;
     await tester.pumpWidget(app(const QuranScreen()));
     // The cached future completed in real async, so its listeners run there.
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump();
-    expect(find.text('Al-Fatihah'), findsOneWidget);
-    expect(find.text('LAST READ'), findsNothing);
+    expect(find.text('START READING'), findsOneWidget);
+    expect(find.text('Al-Baqarah'), findsOneWidget);
 
     await tester.tap(find.text('Juz'));
     await tester.pump();
-    expect(find.text('Starts at Al-Baqarah 142'), findsOneWidget);
+    expect(find.text('Al-Baqarah 142 · Page 22'), findsOneWidget);
     await tester.tap(find.text('Juz 2'));
     await tester.pumpAndSettle();
 
-    final translation = surahs[1].ayahs[141].translation;
-    expect(find.text('JUZ 2'), findsOneWidget);
+    final translation = quran.surahs[1].ayahs[141].translation;
+    expect(find.text('·  JUZ 2'), findsOneWidget);
     expect(find.text(translation), findsOneWidget);
     settings.updateQuranTranslation(false);
     await tester.pump();
     expect(find.text(translation), findsNothing);
 
+    // Page mode opens the mushaf page that holds the same ayah.
+    await tester.tap(find.text('Page'));
+    await tester.pumpAndSettle();
+    expect(settings.quranPageMode, isTrue);
+    expect(find.text('22'), findsOneWidget);
+    expect(find.textContaining('\u06dd\u0661\u0664\u0662', findRichText: true), findsOneWidget);
+
+    // Like a mushaf, the next page comes in from the left.
+    await tester.fling(find.byType(PageView), const Offset(600, 0), 2000);
+    await tester.pumpAndSettle();
+    expect(find.text('23'), findsOneWidget);
+    final page23 = quran.pageStarts[22];
+
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
-    expect(QuranService.lastRead.value, (surah: 2, ayah: 142));
-    expect(find.text('Al-Baqarah · Ayah 142'), findsOneWidget);
-    expect(find.text('Juz 2'), findsWidgets);
+    expect(QuranService.lastRead.value, page23);
+    expect(find.text('LAST READ'), findsOneWidget);
+    expect(find.text('Ayah ${page23.ayah} · Juz 2 · Page 23'), findsOneWidget);
   });
 
   testWidgets('picker filters the bundled city data and returns coordinates',

@@ -492,21 +492,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
       appTheme: appTheme,
       borderRadius: 16,
       margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-      child: _SettingRow(
-        icon: Icons.translate,
-        label: 'Show Translation',
-        appTheme: appTheme,
-        trailingWidget: Switch(
-          value: settings.quranTranslation,
-          onChanged: settings.updateQuranTranslation,
-          trackColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.selected)
-                ? appTheme.accent.withValues(alpha: 0.4)
-                : appTheme.bg3,
+      child: Column(
+        children: [
+          _SettingRow(
+            icon: Icons.auto_stories_outlined,
+            label: 'Page Mode',
+            appTheme: appTheme,
+            trailingWidget: _quranSwitch(
+              appTheme,
+              settings.quranPageMode,
+              settings.updateQuranPageMode,
+            ),
           ),
-          thumbColor: WidgetStateProperty.all(Colors.white),
-        ),
+          Divider(
+            height: 1,
+            color: appTheme.line,
+            indent: 16,
+            endIndent: 16,
+          ),
+          _SettingRow(
+            icon: Icons.translate,
+            label: 'Show Translation',
+            appTheme: appTheme,
+            trailingWidget: _quranSwitch(
+              appTheme,
+              settings.quranTranslation,
+              settings.updateQuranTranslation,
+            ),
+          ),
+        ],
       ),
+    );
+  }
+
+  Widget _quranSwitch(AppTheme appTheme, bool value, ValueChanged<bool> onChanged) {
+    return Switch(
+      value: value,
+      onChanged: onChanged,
+      trackColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? appTheme.accent.withValues(alpha: 0.4)
+            : appTheme.bg3,
+      ),
+      thumbColor: WidgetStateProperty.all(Colors.white),
     );
   }
 

@@ -89,44 +89,129 @@ int? juzStartingAt(QuranPosition position) {
   return index < 0 ? null : index + 1;
 }
 
+/// The surahs and the Madani page layout.
+class Quran {
+  final List<Surah> surahs;
+
+  /// The first ayah of each page; page 1 starts at index 0.
+  final List<QuranPosition> pageStarts;
+
+  /// Ayahs before each surah, to turn a position into one running index.
+  final List<int> _offsets;
+
+  Quran({
+    required this.surahs,
+    required this.pageStarts,
+  }) : _offsets = _runningTotals(surahs);
+
+  static List<int> _runningTotals(List<Surah> surahs) {
+    final offsets = <int>[];
+    var total = 0;
+    for (final surah in surahs) {
+      offsets.add(total);
+      total += surah.ayahs.length;
+    }
+    return offsets;
+  }
+
+  int get pageCount => pageStarts.length;
+
+  int get ayahCount => _offsets.last + surahs.last.ayahs.length;
+
+  /// 0-based index of [position] across the whole Quran.
+  int indexOf(QuranPosition position) =>
+      _offsets[position.surah - 1] + position.ayah - 1;
+
+  QuranPosition positionAt(int index) {
+    var surah = surahs.length;
+    while (_offsets[surah - 1] > index) {
+      surah--;
+    }
+    return (
+      surah: surah,
+      ayah: index - _offsets[surah - 1] + 1,
+    );
+  }
+
+  /// The page (1-604) that shows [position].
+  int pageOf(QuranPosition position) {
+    final index = indexOf(position);
+    var low = 0;
+    var high = pageStarts.length - 1;
+    while (low < high) {
+      final middle = (low + high + 1) ~/ 2;
+      if (indexOf(pageStarts[middle]) <= index) {
+        low = middle;
+      } else {
+        high = middle - 1;
+      }
+    }
+    return low + 1;
+  }
+
+  /// The ayahs on [page], in reading order.
+  List<QuranPosition> ayahsOn(int page) {
+    final start = indexOf(pageStarts[page - 1]);
+    final end = page < pageCount ? indexOf(pageStarts[page]) : ayahCount;
+    return [
+      for (var index = start; index < end; index++) positionAt(index),
+    ];
+  }
+
+  Surah surahOf(QuranPosition position) => surahs[position.surah - 1];
+
+  Ayah ayahAt(QuranPosition position) =>
+      surahOf(position).ayahs[position.ayah - 1];
+}
+
 /// Parses assets/quran/quran.json. Top-level so it can run in an isolate.
-List<Surah> parseQuran(String raw) {
-  final surahs = (jsonDecode(raw) as Map<String, dynamic>)['surahs'] as List;
-  return [
-    for (final surah in surahs.cast<Map<String, dynamic>>())
-      Surah(
-        number: surah['n'] as int,
-        arabicName: surah['ar'] as String,
-        latinName: surah['latin'] as String,
-        meaning: surah['id'] as String,
-        meccan: surah['type'] == 'meccan',
-        ayahs: [
-          for (final ayah in (surah['ayahs'] as List).cast<List>())
-            Ayah(
-              arabic: ayah[0] as String,
-              translation: ayah[1] as String,
-            ),
-        ],
-      ),
-  ];
+Quran parseQuran(String raw) {
+  final data = jsonDecode(raw) as Map<String, dynamic>;
+  final surahs = data['surahs'] as List;
+  return Quran(
+    surahs: [
+      for (final surah in surahs.cast<Map<String, dynamic>>())
+        Surah(
+          number: surah['n'] as int,
+          arabicName: surah['ar'] as String,
+          latinName: surah['latin'] as String,
+          meaning: surah['id'] as String,
+          meccan: surah['type'] == 'meccan',
+          ayahs: [
+            for (final ayah in (surah['ayahs'] as List).cast<List>())
+              Ayah(
+                arabic: ayah[0] as String,
+                translation: ayah[1] as String,
+              ),
+          ],
+        ),
+    ],
+    pageStarts: [
+      for (final start in (data['pages'] as List).cast<List>())
+        (
+          surah: start[0] as int,
+          ayah: start[1] as int,
+        ),
+    ],
+  );
 }
 
 class QuranService {
   static const asset = 'assets/quran/quran.json';
   static const _lastReadKey = 'quran_last_read';
 
-  static Future<List<Surah>>? _surahs;
+  static Future<Quran>? _quran;
 
-  /// The 114 surahs, read and parsed once.
-  static Future<List<Surah>> load({AssetBundle? bundle}) {
-    return _surahs ??= _load(bundle ?? rootBundle).catchError((Object error) {
+  /// The Quran text and pages, read and parsed once.
+  static Future<Quran> load({AssetBundle? bundle}) {
+    return _quran ??= _load(bundle ?? rootBundle).catchError((Object error) {
       // Let a later visit try again.
-      _surahs = null;
+      _quran = null;
       throw error;
     });
   }
 
-  static Future<List<Surah>> _load(AssetBundle bundle) async {
+  static Future<Quran> _load(AssetBundle bundle) async {
     final raw = await bundle.loadString(
       asset,
       cache: false,
@@ -165,7 +250,7 @@ class QuranService {
 
   @visibleForTesting
   static void reset() {
-    _surahs = null;
+    _quran = null;
     lastRead.value = null;
   }
 }

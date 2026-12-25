@@ -4,7 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qibli/services/quran_service.dart';
 
 void main() {
-  final surahs = parseQuran(File(QuranService.asset).readAsStringSync());
+  final quran = parseQuran(File(QuranService.asset).readAsStringSync());
+  final surahs = quran.surahs;
 
   test('bundled Quran text is complete', () {
     expect(surahs.length, 114);
@@ -40,5 +41,27 @@ void main() {
     for (final start in juzStarts) {
       expect(start.ayah, lessThanOrEqualTo(surahs[start.surah - 1].ayahs.length));
     }
+  });
+
+  test('Madani pages cover every ayah once', () {
+    expect(quran.pageCount, 604);
+    expect(quran.ayahCount, 6236);
+    expect(quran.ayahsOn(1).length, 7);
+    expect(quran.pageOf((surah: 1, ayah: 7)), 1);
+    expect(quran.pageOf((surah: 2, ayah: 1)), 2);
+    expect(quran.pageOf((surah: 2, ayah: 142)), 22);
+    expect(quran.pageOf((surah: 2, ayah: 255)), 42);
+    expect(quran.pageOf((surah: 114, ayah: 6)), 604);
+    // The last page holds Al-Ikhlas, Al-Falaq and An-Nas.
+    expect(quran.ayahsOn(604).length, 4 + 5 + 6);
+    var total = 0;
+    for (var page = 1; page <= quran.pageCount; page++) {
+      final ayahs = quran.ayahsOn(page);
+      expect(quran.pageOf(ayahs.first), page);
+      expect(quran.pageOf(ayahs.last), page);
+      total += ayahs.length;
+    }
+    expect(total, 6236);
+    expect(quran.positionAt(quran.indexOf((surah: 2, ayah: 255))), (surah: 2, ayah: 255));
   });
 }

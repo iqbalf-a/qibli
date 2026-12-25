@@ -88,6 +88,7 @@ class SettingsProvider extends ChangeNotifier {
   ManualLocation? _manualLocation;
   bool _notificationsEnabled = true;
   bool _quranTranslation = true;
+  bool _quranPageMode = false;
 
   String get calculationMethod => _calculationMethod;
   String get madhab => _madhab;
@@ -99,6 +100,9 @@ class SettingsProvider extends ChangeNotifier {
 
   /// Quran reader shows the Indonesian translation under each ayah.
   bool get quranTranslation => _quranTranslation;
+
+  /// Quran reader shows mushaf pages instead of one ayah per row.
+  bool get quranPageMode => _quranPageMode;
 
   SettingsProvider() {
     _load();
@@ -128,6 +132,9 @@ class SettingsProvider extends ChangeNotifier {
       }
       if (saved['quranTranslation'] != null) {
         _quranTranslation = saved['quranTranslation'] as bool;
+      }
+      if (saved['quranPageMode'] != null) {
+        _quranPageMode = saved['quranPageMode'] as bool;
       }
       notifyListeners();
     } catch (_) {}
@@ -190,5 +197,11 @@ class SettingsProvider extends ChangeNotifier {
     _quranTranslation = enabled;
     notifyListeners();
     _persist({'quranTranslation': enabled});
+  }
+
+  void updateQuranPageMode(bool enabled) {
+    _quranPageMode = enabled;
+    notifyListeners();
+    _persist({'quranPageMode': enabled});
   }
 }
