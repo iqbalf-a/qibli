@@ -155,6 +155,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _SectionLabel(label: 'WORSHIP', appTheme: appTheme),
                   _buildWorshipCard(appTheme, settings, methodLabel, madhabLabel, adhanLabel),
 
+                  // Quran section
+                  _SectionLabel(
+                    label: 'QURAN',
+                    appTheme: appTheme,
+                  ),
+                  _buildQuranCard(appTheme, settings),
+
                   if (PrayerWidgetService.supported) ...[
                     _SectionLabel(label: 'HOME SCREEN', appTheme: appTheme),
                     ThemedCard(
@@ -474,6 +481,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
             trailingWidget: _HijriOffsetControl(appTheme: appTheme, settings: settings),
           ),
         ],
+      ),
+    );
+  }
+
+  // ─── Quran card ───────────────────────────────────────────────────────────
+
+  Widget _buildQuranCard(AppTheme appTheme, SettingsProvider settings) {
+    return ThemedCard(
+      appTheme: appTheme,
+      borderRadius: 16,
+      margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+      child: _SettingRow(
+        icon: Icons.translate,
+        label: 'Show Translation',
+        appTheme: appTheme,
+        trailingWidget: Switch(
+          value: settings.quranTranslation,
+          onChanged: settings.updateQuranTranslation,
+          trackColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? appTheme.accent.withValues(alpha: 0.4)
+                : appTheme.bg3,
+          ),
+          thumbColor: WidgetStateProperty.all(Colors.white),
+        ),
       ),
     );
   }

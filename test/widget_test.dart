@@ -13,9 +13,11 @@ import 'package:qibli/providers/theme_provider.dart';
 import 'package:qibli/screens/calendar_screen.dart';
 import 'package:qibli/screens/prayer_screen.dart';
 import 'package:qibli/screens/qibla_screen.dart';
+import 'package:qibli/screens/quran_screen.dart';
 import 'package:qibli/screens/settings_screen.dart';
 import 'package:qibli/services/notification_service.dart';
 import 'package:qibli/services/prayer_widget_service.dart';
+import 'package:qibli/services/quran_service.dart';
 import 'package:qibli/widgets/location_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as tz;
@@ -500,6 +502,38 @@ void main() {
     await tester.pump();
     expect(events.length, 8);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Quran opens a juz, follows the translation setting and remembers it',
+      (tester) async {
+    await prepareScreen();
+    QuranService.reset();
+    final surahs = (await tester.runAsync(QuranService.load))!;
+    await tester.pumpWidget(app(const QuranScreen()));
+    // The cached future completed in real async, so its listeners run there.
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+    expect(find.text('Al-Fatihah'), findsOneWidget);
+    expect(find.text('LAST READ'), findsNothing);
+
+    await tester.tap(find.text('Juz'));
+    await tester.pump();
+    expect(find.text('Starts at Al-Baqarah 142'), findsOneWidget);
+    await tester.tap(find.text('Juz 2'));
+    await tester.pumpAndSettle();
+
+    final translation = surahs[1].ayahs[141].translation;
+    expect(find.text('JUZ 2'), findsOneWidget);
+    expect(find.text(translation), findsOneWidget);
+    settings.updateQuranTranslation(false);
+    await tester.pump();
+    expect(find.text(translation), findsNothing);
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(QuranService.lastRead.value, (surah: 2, ayah: 142));
+    expect(find.text('Al-Baqarah · Ayah 142'), findsOneWidget);
+    expect(find.text('Juz 2'), findsWidgets);
   });
 
   testWidgets('picker filters the bundled city data and returns coordinates',

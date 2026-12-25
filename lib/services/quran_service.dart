@@ -1,0 +1,171 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// One ayah: Uthmani Arabic text and the Indonesian translation.
+class Ayah {
+  final String arabic;
+  final String translation;
+
+  const Ayah({
+    required this.arabic,
+    required this.translation,
+  });
+}
+
+class Surah {
+  final int number;
+  final String arabicName;
+  final String latinName;
+  final String meaning;
+  final bool meccan;
+  final List<Ayah> ayahs;
+
+  const Surah({
+    required this.number,
+    required this.arabicName,
+    required this.latinName,
+    required this.meaning,
+    required this.meccan,
+    required this.ayahs,
+  });
+}
+
+/// A place in the Quran, 1-based.
+typedef QuranPosition = ({int surah, int ayah});
+
+/// Where each juz starts, in the standard Madani division.
+const List<QuranPosition> juzStarts = [
+  (surah: 1, ayah: 1),
+  (surah: 2, ayah: 142),
+  (surah: 2, ayah: 253),
+  (surah: 3, ayah: 93),
+  (surah: 4, ayah: 24),
+  (surah: 4, ayah: 148),
+  (surah: 5, ayah: 82),
+  (surah: 6, ayah: 111),
+  (surah: 7, ayah: 88),
+  (surah: 8, ayah: 41),
+  (surah: 9, ayah: 93),
+  (surah: 11, ayah: 6),
+  (surah: 12, ayah: 53),
+  (surah: 15, ayah: 1),
+  (surah: 17, ayah: 1),
+  (surah: 18, ayah: 75),
+  (surah: 21, ayah: 1),
+  (surah: 23, ayah: 1),
+  (surah: 25, ayah: 21),
+  (surah: 27, ayah: 56),
+  (surah: 29, ayah: 46),
+  (surah: 33, ayah: 31),
+  (surah: 36, ayah: 28),
+  (surah: 39, ayah: 32),
+  (surah: 41, ayah: 47),
+  (surah: 46, ayah: 1),
+  (surah: 51, ayah: 31),
+  (surah: 58, ayah: 1),
+  (surah: 67, ayah: 1),
+  (surah: 78, ayah: 1),
+];
+
+/// The juz (1-30) that contains [position].
+int juzOf(QuranPosition position) {
+  var juz = 1;
+  for (var index = 0; index < juzStarts.length; index++) {
+    final start = juzStarts[index];
+    final reached = position.surah > start.surah ||
+        (position.surah == start.surah && position.ayah >= start.ayah);
+    if (!reached) break;
+    juz = index + 1;
+  }
+  return juz;
+}
+
+/// The juz that starts exactly at [position], or null.
+int? juzStartingAt(QuranPosition position) {
+  final index = juzStarts.indexOf(position);
+  return index < 0 ? null : index + 1;
+}
+
+/// Parses assets/quran/quran.json. Top-level so it can run in an isolate.
+List<Surah> parseQuran(String raw) {
+  final surahs = (jsonDecode(raw) as Map<String, dynamic>)['surahs'] as List;
+  return [
+    for (final surah in surahs.cast<Map<String, dynamic>>())
+      Surah(
+        number: surah['n'] as int,
+        arabicName: surah['ar'] as String,
+        latinName: surah['latin'] as String,
+        meaning: surah['id'] as String,
+        meccan: surah['type'] == 'meccan',
+        ayahs: [
+          for (final ayah in (surah['ayahs'] as List).cast<List>())
+            Ayah(
+              arabic: ayah[0] as String,
+              translation: ayah[1] as String,
+            ),
+        ],
+      ),
+  ];
+}
+
+class QuranService {
+  static const asset = 'assets/quran/quran.json';
+  static const _lastReadKey = 'quran_last_read';
+
+  static Future<List<Surah>>? _surahs;
+
+  /// The 114 surahs, read and parsed once.
+  static Future<List<Surah>> load({AssetBundle? bundle}) {
+    return _surahs ??= _load(bundle ?? rootBundle).catchError((Object error) {
+      // Let a later visit try again.
+      _surahs = null;
+      throw error;
+    });
+  }
+
+  static Future<List<Surah>> _load(AssetBundle bundle) async {
+    final raw = await bundle.loadString(
+      asset,
+      cache: false,
+    );
+    return compute(parseQuran, raw);
+  }
+
+  /// The ayah the reader last showed at the top, once [loadLastRead] ran.
+  static final lastRead = ValueNotifier<QuranPosition?>(null);
+
+  static Future<void> loadLastRead() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_lastReadKey);
+    if (raw == null) return;
+    try {
+      final saved = jsonDecode(raw) as Map<String, dynamic>;
+      lastRead.value = (
+        surah: saved['surah'] as int,
+        ayah: saved['ayah'] as int,
+      );
+    } catch (_) {}
+  }
+
+  static Future<void> saveLastRead(QuranPosition position) async {
+    if (lastRead.value == position) return;
+    lastRead.value = position;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _lastReadKey,
+      jsonEncode({
+        'surah': position.surah,
+        'ayah': position.ayah,
+      }),
+    );
+  }
+
+  @visibleForTesting
+  static void reset() {
+    _surahs = null;
+    lastRead.value = null;
+  }
+}

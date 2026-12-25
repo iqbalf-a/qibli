@@ -36,6 +36,7 @@ dependencies:
   # Utilities
   http: ^1.6.0
   intl: ^0.20.1
+  scrollable_positioned_list: ^0.3.8
 
 dev_dependencies:
   flutter_test:
@@ -50,3 +51,11 @@ flutter:
     - path: assets/audio/
       platforms: [ios, macos, linux, windows, web]
     - assets/cities.json
+    # Uthmani text and Indonesian translation, built by tool/quran/build_asset.py.
+    - assets/quran/quran.json
+
+  fonts:
+    # Amiri Quran (SIL Open Font License, assets/fonts/AmiriQuran-OFL.txt).
+    - family: AmiriQuran
+      fonts:
+        - asset: assets/fonts/AmiriQuran-Regular.ttf

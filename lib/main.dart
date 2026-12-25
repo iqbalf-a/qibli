@@ -9,6 +9,7 @@ import 'providers/theme_provider.dart';
 import 'screens/calendar_screen.dart';
 import 'screens/prayer_screen.dart';
 import 'screens/qibla_screen.dart';
+import 'screens/quran_screen.dart';
 import 'screens/settings_screen.dart';
 import 'services/notification_service.dart';
 import 'services/release_service.dart';
@@ -151,6 +152,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             permissionsReady: _permissionsReady,
           ),
           const CalendarScreen(),
+          const QuranScreen(),
           SettingsScreen(release: _release),
         ],
       ),
@@ -165,6 +167,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 }
 
 class _QibliTabBar extends StatelessWidget {
+  static const _settingsTab = 4;
+
   final int currentIndex;
   final bool hasUpdate;
   final void Function(int) onTap;
@@ -196,9 +200,14 @@ class _QibliTabBar extends StatelessWidget {
         index: 2,
       ),
       _TabItem(
-        icon: currentIndex == 3 ? Icons.settings : Icons.settings_outlined,
-        label: 'Settings',
+        icon: currentIndex == 3 ? Icons.menu_book : Icons.menu_book_outlined,
+        label: 'Quran',
         index: 3,
+      ),
+      _TabItem(
+        icon: currentIndex == _settingsTab ? Icons.settings : Icons.settings_outlined,
+        label: 'Settings',
+        index: _settingsTab,
       ),
     ];
 
@@ -221,14 +230,14 @@ class _QibliTabBar extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Badge(
-                      isLabelVisible: tabItem.index == 3 && hasUpdate,
+                      isLabelVisible: tabItem.index == _settingsTab && hasUpdate,
                       backgroundColor: appTheme.accent,
                       smallSize: 7,
                       child: Icon(
                         tabItem.icon,
                         size: 20,
                         color: isActive ? appTheme.accent : appTheme.textMute,
-                        semanticLabel: tabItem.index == 3 && hasUpdate
+                        semanticLabel: tabItem.index == _settingsTab && hasUpdate
                             ? 'Update available'
                             : null,
                       ),

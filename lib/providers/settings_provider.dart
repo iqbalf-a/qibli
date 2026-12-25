@@ -87,6 +87,7 @@ class SettingsProvider extends ChangeNotifier {
   int _hijriOffset = 0;
   ManualLocation? _manualLocation;
   bool _notificationsEnabled = true;
+  bool _quranTranslation = true;
 
   String get calculationMethod => _calculationMethod;
   String get madhab => _madhab;
@@ -95,6 +96,9 @@ class SettingsProvider extends ChangeNotifier {
   int get hijriOffset => _hijriOffset;
   ManualLocation? get manualLocation => _manualLocation;
   bool get notificationsEnabled => _notificationsEnabled;
+
+  /// Quran reader shows the Indonesian translation under each ayah.
+  bool get quranTranslation => _quranTranslation;
 
   SettingsProvider() {
     _load();
@@ -121,6 +125,9 @@ class SettingsProvider extends ChangeNotifier {
       }
       if (saved['notificationsEnabled'] != null) {
         _notificationsEnabled = saved['notificationsEnabled'] as bool;
+      }
+      if (saved['quranTranslation'] != null) {
+        _quranTranslation = saved['quranTranslation'] as bool;
       }
       notifyListeners();
     } catch (_) {}
@@ -177,5 +184,11 @@ class SettingsProvider extends ChangeNotifier {
     _notificationsEnabled = enabled;
     notifyListeners();
     _persist({'notificationsEnabled': enabled});
+  }
+
+  void updateQuranTranslation(bool enabled) {
+    _quranTranslation = enabled;
+    notifyListeners();
+    _persist({'quranTranslation': enabled});
   }
 }
