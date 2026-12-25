@@ -9,9 +9,14 @@ class Ayah {
   final String arabic;
   final String translation;
 
+  /// Tajweed rules in [arabic], as flat triples: rule index into
+  /// [TajweedRule.values], then the start and end code unit offsets.
+  final List<int> tajweed;
+
   const Ayah({
     required this.arabic,
     required this.translation,
+    this.tajweed = const [],
   });
 }
 
@@ -182,6 +187,7 @@ Quran parseQuran(String raw) {
               Ayah(
                 arabic: ayah[0] as String,
                 translation: ayah[1] as String,
+                tajweed: ayah.length > 2 ? (ayah[2] as List).cast<int>() : const [],
               ),
           ],
         ),

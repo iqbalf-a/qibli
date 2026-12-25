@@ -228,6 +228,8 @@ class _QuranScreenState extends State<QuranScreen> {
         'translation from The Noble Qur\'an Encyclopedia (quranenc.com), '
         'via quran-json by Risan Bagja Pradana, CC BY-SA 4.0. '
         'Footnote numbers are removed. Madani pages from quran-meta (MIT). '
+        'Tajweed annotations by Collin Fair (quran-tajweed), CC BY 4.0, '
+        'placed on this text with Tanzil.net\'s Uthmani text as a guide. '
         'Font: Amiri Quran, SIL Open Font License.',
         textAlign: TextAlign.center,
         style: GoogleFonts.inter(

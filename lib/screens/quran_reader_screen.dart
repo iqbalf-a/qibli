@@ -9,6 +9,7 @@ import '../constants/theme.dart';
 import '../providers/settings_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/quran_service.dart';
+import '../services/tajweed.dart';
 import '../widgets/app_widgets.dart';
 import 'quran_reading_sheet.dart';
 import 'quran_screen.dart';
@@ -98,6 +99,9 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
     final textScale = context.select<SettingsProvider, double>(
       (settings) => settings.quranTextScale,
     );
+    final tajweed = context.select<SettingsProvider, bool>(
+      (settings) => settings.quranTajweed,
+    );
 
     return Scaffold(
       backgroundColor: appTheme.bg0,
@@ -113,6 +117,7 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                       appTheme: appTheme,
                       initialPage: widget.quran.pageOf(_opened),
                       textScale: textScale,
+                      tajweed: tajweed,
                       onRead: _onRead,
                     )
                   : _AyahReader(
@@ -122,6 +127,7 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                       opened: _opened,
                       showTranslation: showTranslation,
                       textScale: textScale,
+                      tajweed: tajweed,
                       onRead: _onRead,
                       onOpenSurah: _openSurah,
                     ),
@@ -187,6 +193,7 @@ class _AyahReader extends StatefulWidget {
   final QuranPosition opened;
   final bool showTranslation;
   final double textScale;
+  final bool tajweed;
   final ValueChanged<QuranPosition> onRead;
   final ValueChanged<int> onOpenSurah;
 
@@ -197,6 +204,7 @@ class _AyahReader extends StatefulWidget {
     required this.opened,
     required this.showTranslation,
     required this.textScale,
+    required this.tajweed,
     required this.onRead,
     required this.onOpenSurah,
   });
@@ -263,6 +271,7 @@ class _AyahReaderState extends State<_AyahReader> {
           )),
           showTranslation: widget.showTranslation,
           textScale: widget.textScale,
+          tajweed: widget.tajweed,
         );
       },
     );
@@ -400,6 +409,7 @@ class _AyahRow extends StatelessWidget {
   final int? juz;
   final bool showTranslation;
   final double textScale;
+  final bool tajweed;
 
   const _AyahRow({
     required this.appTheme,
@@ -409,6 +419,7 @@ class _AyahRow extends StatelessWidget {
     required this.juz,
     required this.showTranslation,
     required this.textScale,
+    required this.tajweed,
   });
 
   @override
@@ -456,8 +467,16 @@ class _AyahRow extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.xs),
-          Text(
-            ayah.arabic,
+          Text.rich(
+            TextSpan(
+              text: tajweed ? null : ayah.arabic,
+              children: tajweed
+                  ? tajweedSpans(
+                      ayah,
+                      dark: appTheme.isDark,
+                    )
+                  : null,
+            ),
             textAlign: TextAlign.right,
             textDirection: TextDirection.rtl,
             style: TextStyle(
@@ -490,6 +509,7 @@ class _PageReader extends StatefulWidget {
   final AppTheme appTheme;
   final int initialPage;
   final double textScale;
+  final bool tajweed;
   final ValueChanged<QuranPosition> onRead;
 
   const _PageReader({
@@ -498,6 +518,7 @@ class _PageReader extends StatefulWidget {
     required this.appTheme,
     required this.initialPage,
     required this.textScale,
+    required this.tajweed,
     required this.onRead,
   });
 
@@ -531,6 +552,7 @@ class _PageReaderState extends State<_PageReader> {
         appTheme: widget.appTheme,
         page: index + 1,
         textScale: widget.textScale,
+        tajweed: widget.tajweed,
       ),
     );
   }
@@ -557,12 +579,14 @@ class _MushafPage extends StatelessWidget {
 
   /// 1 fits the page to the screen; larger sizes scroll down the page.
   final double textScale;
+  final bool tajweed;
 
   const _MushafPage({
     required this.quran,
     required this.appTheme,
     required this.page,
     required this.textScale,
+    required this.tajweed,
   });
 
   List<_PageBlock> _blocks(List<QuranPosition> ayahs) {
@@ -602,6 +626,7 @@ class _MushafPage extends StatelessWidget {
       appTheme: appTheme,
       base: DefaultTextStyle.of(context),
       textScaler: MediaQuery.textScalerOf(context),
+      tajweed: tajweed,
     );
 
     return Padding(
@@ -709,7 +734,8 @@ class _MushafPage extends StatelessWidget {
 }
 
 /// A word of a page, with the ayah marker after it when it ends an ayah.
-typedef _Word = ({String text, int? endsAyah});
+/// [ayah] and [start] place it in its ayah, for its tajweed colors.
+typedef _Word = ({String text, int? endsAyah, Ayah? ayah, int start});
 
 /// Builds a page's banners and lines at a given Arabic size, and measures
 /// them with the same styles, so the measured height is the height on
@@ -723,12 +749,14 @@ class _PageLayout {
   final AppTheme appTheme;
   final DefaultTextStyle base;
   final TextScaler textScaler;
+  final bool tajweed;
 
   _PageLayout({
     required this.quran,
     required this.appTheme,
     required this.base,
     required this.textScaler,
+    required this.tajweed,
   });
 
   static const _bannerPadding = AppSpacing.sm;
@@ -761,13 +789,20 @@ class _PageLayout {
   List<_Word> _words(List<QuranPosition> ayahs) {
     final words = <_Word>[];
     for (final position in ayahs) {
-      final parts = quran.ayahAt(position).arabic.split(' ')
-        ..removeWhere((part) => part.isEmpty);
+      final ayah = quran.ayahAt(position);
+      final parts = ayah.arabic.split(' ');
+      final last = parts.lastIndexWhere((part) => part.isNotEmpty);
+      var start = 0;
       for (var i = 0; i < parts.length; i++) {
-        words.add((
-          text: parts[i],
-          endsAyah: i == parts.length - 1 ? position.ayah : null,
-        ));
+        if (parts[i].isNotEmpty) {
+          words.add((
+            text: parts[i],
+            endsAyah: i == last ? position.ayah : null,
+            ayah: ayah,
+            start: start,
+          ));
+        }
+        start += parts[i].length + 1;
       }
     }
     return words;
@@ -779,9 +814,17 @@ class _PageLayout {
       // Keep the line's height when its words are resized.
       style: _arabic(font * stretch, appTheme.text, _lineHeight / stretch),
       children: [
-        TextSpan(
-          text: word.text,
-        ),
+        if (word.ayah case final source? when tajweed)
+          ...tajweedSpans(
+            source,
+            dark: appTheme.isDark,
+            start: word.start,
+            end: word.start + word.text.length,
+          )
+        else
+          TextSpan(
+            text: word.text,
+          ),
         if (ayah != null)
           TextSpan(
             text: ' \u06dd${arabicDigits(ayah)}',
@@ -827,6 +870,8 @@ class _PageLayout {
           (
             text: _bismillah.split(' ').first,
             endsAyah: 1,
+            ayah: null,
+            start: 0,
           ),
           _referenceFont,
         ),

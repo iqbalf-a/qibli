@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qibli/services/quran_service.dart';
+import 'package:qibli/services/tajweed.dart';
 
 void main() {
   final quran = parseQuran(File(QuranService.asset).readAsStringSync());
@@ -63,5 +64,56 @@ void main() {
     }
     expect(total, 6236);
     expect(quran.positionAt(quran.indexOf((surah: 2, ayah: 255))), (surah: 2, ayah: 255));
+  });
+
+  test('tajweed rules land on the letters they describe', () {
+    var marks = 0;
+    for (final surah in surahs) {
+      for (final ayah in surah.ayahs) {
+        expect(ayah.tajweed.length % 3, 0);
+        for (var i = 0; i < ayah.tajweed.length; i += 3) {
+          expect(ayah.tajweed[i], inInclusiveRange(0, TajweedRule.values.length - 1));
+          expect(ayah.tajweed[i + 1], lessThan(ayah.tajweed[i + 2]));
+          expect(ayah.tajweed[i + 2], lessThanOrEqualTo(ayah.arabic.length));
+        }
+        marks += ayah.tajweed.length ~/ 3;
+      }
+    }
+    expect(marks, greaterThan(59000));
+
+    String rule(int surah, int ayah, TajweedRule rule) {
+      final source = surahs[surah - 1].ayahs[ayah - 1];
+      for (var i = 0; i < source.tajweed.length; i += 3) {
+        if (source.tajweed[i] == rule.index) {
+          return source.arabic.substring(source.tajweed[i + 1], source.tajweed[i + 2]);
+        }
+      }
+      return '';
+    }
+
+    // Al-Baqarah 10: "alimun bima" turns the tanween into a meem.
+    expect(rule(2, 10, TajweedRule.iqlab), '\u064f\u06e2 \u0628');
+    // Al-Ikhlas 4 ends on a dal that bounces when stopping.
+    expect(rule(112, 4, TajweedRule.qalqalah), '\u062f');
+    expect(rule(2, 10, TajweedRule.idghaamShafawi).startsWith('\u0645'), isTrue);
+  });
+
+  test('tajweed spans keep the text and color only the rules', () {
+    final ayah = surahs[1].ayahs[9];
+    final spans = tajweedSpans(
+      ayah,
+      dark: true,
+    );
+    expect(spans.map((span) => span.text).join(), ayah.arabic);
+    expect(spans.where((span) => span.style != null), isNotEmpty);
+    expect(spans.where((span) => span.style == null), isNotEmpty);
+
+    final word = tajweedSpans(
+      ayah,
+      dark: false,
+      start: 4,
+      end: 12,
+    );
+    expect(word.map((span) => span.text).join(), ayah.arabic.substring(4, 12));
   });
 }

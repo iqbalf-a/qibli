@@ -6,6 +6,7 @@ import '../constants/theme.dart';
 import '../providers/settings_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/quran_service.dart';
+import '../services/tajweed.dart';
 import 'quran_screen.dart';
 
 /// Opens the reading settings from the bottom of the screen: a preview of
@@ -88,6 +89,7 @@ class _QuranReadingSheet extends StatelessWidget {
               ayah: ayah,
               scale: scale,
               showTranslation: settings.quranTranslation && !pageMode,
+              tajweed: settings.quranTajweed,
             ),
             const SizedBox(height: AppSpacing.lg),
             _Label(
@@ -179,42 +181,26 @@ class _QuranReadingSheet extends StatelessWidget {
                 ),
               ),
             const SizedBox(height: AppSpacing.md),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Show Translation',
-                        style: GoogleFonts.inter(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                          color: appTheme.text,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Indonesian, in Ayah mode',
-                        style: GoogleFonts.inter(
-                          fontSize: 12,
-                          color: appTheme.textMute,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Switch(
-                  value: settings.quranTranslation,
-                  onChanged: settings.updateQuranTranslation,
-                  trackColor: WidgetStateProperty.resolveWith(
-                    (states) => states.contains(WidgetState.selected)
-                        ? appTheme.accent.withValues(alpha: 0.4)
-                        : appTheme.bg3,
-                  ),
-                  thumbColor: WidgetStateProperty.all(Colors.white),
-                ),
-              ],
+            _SwitchRow(
+              appTheme: appTheme,
+              title: 'Tajweed Colors',
+              subtitle: 'Color the letters of each tajweed rule',
+              value: settings.quranTajweed,
+              onChanged: settings.updateQuranTajweed,
+            ),
+            if (settings.quranTajweed) ...[
+              const SizedBox(height: AppSpacing.sm),
+              _TajweedLegend(
+                appTheme: appTheme,
+              ),
+            ],
+            const SizedBox(height: AppSpacing.md),
+            _SwitchRow(
+              appTheme: appTheme,
+              title: 'Show Translation',
+              subtitle: 'Indonesian, in Ayah mode',
+              value: settings.quranTranslation,
+              onChanged: settings.updateQuranTranslation,
             ),
           ],
         ),
@@ -229,12 +215,14 @@ class _Preview extends StatelessWidget {
   final Ayah ayah;
   final double scale;
   final bool showTranslation;
+  final bool tajweed;
 
   const _Preview({
     required this.appTheme,
     required this.ayah,
     required this.scale,
     required this.showTranslation,
+    required this.tajweed,
   });
 
   @override
@@ -267,8 +255,16 @@ class _Preview extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  ayah.arabic,
+                Text.rich(
+                  TextSpan(
+                    text: tajweed ? null : ayah.arabic,
+                    children: tajweed
+                        ? tajweedSpans(
+                            ayah,
+                            dark: appTheme.isDark,
+                          )
+                        : null,
+                  ),
                   textAlign: TextAlign.right,
                   textDirection: TextDirection.rtl,
                   maxLines: 2,
@@ -346,6 +342,107 @@ class _SizeIcon extends StatelessWidget {
           color: appTheme.textMute,
         ),
       ),
+    );
+  }
+}
+
+/// A setting with a title, a line under it and a switch.
+class _SwitchRow extends StatelessWidget {
+  final AppTheme appTheme;
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  const _SwitchRow({
+    required this.appTheme,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: GoogleFonts.inter(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: appTheme.text,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  color: appTheme.textMute,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Switch(
+          value: value,
+          onChanged: onChanged,
+          trackColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? appTheme.accent.withValues(alpha: 0.4)
+                : appTheme.bg3,
+          ),
+          thumbColor: WidgetStateProperty.all(Colors.white),
+        ),
+      ],
+    );
+  }
+}
+
+/// What each tajweed color means.
+class _TajweedLegend extends StatelessWidget {
+  final AppTheme appTheme;
+
+  const _TajweedLegend({
+    required this.appTheme,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: AppSpacing.md,
+      runSpacing: AppSpacing.xs,
+      children: [
+        for (final group in TajweedGroup.values)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  color: group.color(
+                    dark: appTheme.isDark,
+                  ),
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                group.label,
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  color: appTheme.textDim,
+                ),
+              ),
+            ],
+          ),
+      ],
     );
   }
 }

@@ -533,7 +533,14 @@ void main() {
     expect(find.text('100%'), findsOneWidget);
     expect(find.text(translation), findsNWidgets(2));
 
-    await tester.tap(find.byType(Switch));
+    // Tajweed colors are off until switched on, then explained.
+    expect(find.text('Qalqalah'), findsNothing);
+    await tester.tap(find.byType(Switch).first);
+    await tester.pumpAndSettle();
+    expect(settings.quranTajweed, isTrue);
+    expect(find.text('Qalqalah'), findsOneWidget);
+
+    await tester.tap(find.byType(Switch).last);
     await tester.pumpAndSettle();
     expect(settings.quranTranslation, isFalse);
     expect(find.text(translation), findsNothing);

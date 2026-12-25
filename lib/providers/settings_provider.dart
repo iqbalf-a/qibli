@@ -90,6 +90,7 @@ class SettingsProvider extends ChangeNotifier {
   bool _quranTranslation = true;
   bool _quranPageMode = false;
   double _quranTextScale = 1.0;
+  bool _quranTajweed = false;
 
   String get calculationMethod => _calculationMethod;
   String get madhab => _madhab;
@@ -107,6 +108,9 @@ class SettingsProvider extends ChangeNotifier {
 
   /// Size of the Quran reader's text, relative to the default.
   double get quranTextScale => _quranTextScale;
+
+  /// Quran reader colors the letters of each tajweed rule.
+  bool get quranTajweed => _quranTajweed;
 
   static const quranTextScaleMin = 0.8;
   static const quranTextScaleMax = 1.6;
@@ -142,6 +146,9 @@ class SettingsProvider extends ChangeNotifier {
       }
       if (saved['quranPageMode'] != null) {
         _quranPageMode = saved['quranPageMode'] as bool;
+      }
+      if (saved['quranTajweed'] != null) {
+        _quranTajweed = saved['quranTajweed'] as bool;
       }
       if (saved['quranTextScale'] != null) {
         _quranTextScale = (saved['quranTextScale'] as num).toDouble().clamp(
@@ -216,6 +223,12 @@ class SettingsProvider extends ChangeNotifier {
     _quranPageMode = enabled;
     notifyListeners();
     _persist({'quranPageMode': enabled});
+  }
+
+  void updateQuranTajweed(bool enabled) {
+    _quranTajweed = enabled;
+    notifyListeners();
+    _persist({'quranTajweed': enabled});
   }
 
   void updateQuranTextScale(double scale) {
