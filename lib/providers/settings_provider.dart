@@ -89,6 +89,7 @@ class SettingsProvider extends ChangeNotifier {
   bool _notificationsEnabled = true;
   bool _quranTranslation = true;
   bool _quranPageMode = false;
+  double _quranTextScale = 1.0;
 
   String get calculationMethod => _calculationMethod;
   String get madhab => _madhab;
@@ -103,6 +104,12 @@ class SettingsProvider extends ChangeNotifier {
 
   /// Quran reader shows mushaf pages instead of one ayah per row.
   bool get quranPageMode => _quranPageMode;
+
+  /// Size of the Quran reader's text, relative to the default.
+  double get quranTextScale => _quranTextScale;
+
+  static const quranTextScaleMin = 0.8;
+  static const quranTextScaleMax = 1.6;
 
   SettingsProvider() {
     _load();
@@ -135,6 +142,12 @@ class SettingsProvider extends ChangeNotifier {
       }
       if (saved['quranPageMode'] != null) {
         _quranPageMode = saved['quranPageMode'] as bool;
+      }
+      if (saved['quranTextScale'] != null) {
+        _quranTextScale = (saved['quranTextScale'] as num).toDouble().clamp(
+          quranTextScaleMin,
+          quranTextScaleMax,
+        );
       }
       notifyListeners();
     } catch (_) {}
@@ -203,5 +216,11 @@ class SettingsProvider extends ChangeNotifier {
     _quranPageMode = enabled;
     notifyListeners();
     _persist({'quranPageMode': enabled});
+  }
+
+  void updateQuranTextScale(double scale) {
+    _quranTextScale = scale.clamp(quranTextScaleMin, quranTextScaleMax);
+    notifyListeners();
+    _persist({'quranTextScale': _quranTextScale});
   }
 }

@@ -10,6 +10,7 @@ import '../providers/settings_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/quran_service.dart';
 import '../widgets/app_widgets.dart';
+import 'quran_reading_sheet.dart';
 import 'quran_screen.dart';
 
 /// Reads the Quran from [position], one ayah per row or by mushaf page.
@@ -94,13 +95,16 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
     final showTranslation = context.select<SettingsProvider, bool>(
       (settings) => settings.quranTranslation,
     );
+    final textScale = context.select<SettingsProvider, double>(
+      (settings) => settings.quranTextScale,
+    );
 
     return Scaffold(
       backgroundColor: appTheme.bg0,
       body: SafeArea(
         child: Column(
           children: [
-            _buildHeader(appTheme, pageMode),
+            _buildHeader(appTheme),
             Expanded(
               child: pageMode
                   ? _PageReader(
@@ -108,6 +112,7 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                       quran: widget.quran,
                       appTheme: appTheme,
                       initialPage: widget.quran.pageOf(_opened),
+                      textScale: textScale,
                       onRead: _onRead,
                     )
                   : _AyahReader(
@@ -116,6 +121,7 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                       appTheme: appTheme,
                       opened: _opened,
                       showTranslation: showTranslation,
+                      textScale: textScale,
                       onRead: _onRead,
                       onOpenSurah: _openSurah,
                     ),
@@ -126,7 +132,7 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
     );
   }
 
-  Widget _buildHeader(AppTheme appTheme, bool pageMode) {
+  Widget _buildHeader(AppTheme appTheme) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.sm,
@@ -156,11 +162,17 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
               ),
             ),
           ),
-          QuranModeToggle(
-            appTheme: appTheme,
-            labels: const ['Ayah', 'Page'],
-            selected: pageMode ? 1 : 0,
-            onSelect: (index) => _setPageMode(index == 1),
+          IconButton(
+            icon: Icon(
+              Icons.tune_rounded,
+              color: appTheme.textDim,
+            ),
+            tooltip: 'Reading settings',
+            onPressed: () => showQuranReadingSheet(
+              context: context,
+              ayah: widget.quran.ayahAt(_position),
+              onPageMode: _setPageMode,
+            ),
           ),
         ],
       ),
@@ -174,6 +186,7 @@ class _AyahReader extends StatefulWidget {
   final AppTheme appTheme;
   final QuranPosition opened;
   final bool showTranslation;
+  final double textScale;
   final ValueChanged<QuranPosition> onRead;
   final ValueChanged<int> onOpenSurah;
 
@@ -183,6 +196,7 @@ class _AyahReader extends StatefulWidget {
     required this.appTheme,
     required this.opened,
     required this.showTranslation,
+    required this.textScale,
     required this.onRead,
     required this.onOpenSurah,
   });
@@ -248,6 +262,7 @@ class _AyahReaderState extends State<_AyahReader> {
             ayah: index,
           )),
           showTranslation: widget.showTranslation,
+          textScale: widget.textScale,
         );
       },
     );
@@ -384,6 +399,7 @@ class _AyahRow extends StatelessWidget {
   final Ayah ayah;
   final int? juz;
   final bool showTranslation;
+  final double textScale;
 
   const _AyahRow({
     required this.appTheme,
@@ -392,6 +408,7 @@ class _AyahRow extends StatelessWidget {
     required this.ayah,
     required this.juz,
     required this.showTranslation,
+    required this.textScale,
   });
 
   @override
@@ -445,7 +462,7 @@ class _AyahRow extends StatelessWidget {
             textDirection: TextDirection.rtl,
             style: TextStyle(
               fontFamily: quranArabicFont,
-              fontSize: 26,
+              fontSize: quranAyahFont * textScale,
               height: 2.1,
               color: appTheme.text,
             ),
@@ -455,7 +472,7 @@ class _AyahRow extends StatelessWidget {
             Text(
               ayah.translation,
               style: GoogleFonts.inter(
-                fontSize: 13,
+                fontSize: quranTranslationFont * textScale,
                 height: 1.6,
                 color: appTheme.textDim,
               ),
@@ -472,6 +489,7 @@ class _PageReader extends StatefulWidget {
   final Quran quran;
   final AppTheme appTheme;
   final int initialPage;
+  final double textScale;
   final ValueChanged<QuranPosition> onRead;
 
   const _PageReader({
@@ -479,6 +497,7 @@ class _PageReader extends StatefulWidget {
     required this.quran,
     required this.appTheme,
     required this.initialPage,
+    required this.textScale,
     required this.onRead,
   });
 
@@ -511,6 +530,7 @@ class _PageReaderState extends State<_PageReader> {
         quran: widget.quran,
         appTheme: widget.appTheme,
         page: index + 1,
+        textScale: widget.textScale,
       ),
     );
   }
@@ -535,10 +555,14 @@ class _MushafPage extends StatelessWidget {
   final AppTheme appTheme;
   final int page;
 
+  /// 1 fits the page to the screen; larger sizes scroll down the page.
+  final double textScale;
+
   const _MushafPage({
     required this.quran,
     required this.appTheme,
     required this.page,
+    required this.textScale,
   });
 
   List<_PageBlock> _blocks(List<QuranPosition> ayahs) {
@@ -630,11 +654,12 @@ class _MushafPage extends StatelessWidget {
             Expanded(
               child: LayoutBuilder(
                 builder: (context, box) {
-                  final font = layout.fitFont(
+                  final fitted = layout.fitFont(
                     blocks,
                     box.maxWidth,
                     box.maxHeight,
                   );
+                  final font = fitted * textScale;
                   final height = layout.height(blocks, font, box.maxWidth);
                   final children = [
                     for (final block in blocks)
@@ -643,8 +668,8 @@ class _MushafPage extends StatelessWidget {
                       else
                         ...layout.lines(block.ayahs, font, box.maxWidth),
                   ];
-                  // Only a very small screen or a large system text size
-                  // can still overflow; scroll then, rather than clip.
+                  // A larger text size, a very small screen or a large
+                  // system text size can overflow; scroll then, not clip.
                   if (height > box.maxHeight) {
                     return SingleChildScrollView(
                       child: Column(
@@ -656,7 +681,7 @@ class _MushafPage extends StatelessWidget {
                   // A full page spreads its lines over the whole height, as
                   // in print; a short one, like the last page, sits centered.
                   return Column(
-                    mainAxisAlignment: font < _maxPageFont
+                    mainAxisAlignment: textScale == 1 && fitted < _maxPageFont
                         ? MainAxisAlignment.spaceBetween
                         : MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -1,0 +1,351 @@
+import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
+
+import '../constants/theme.dart';
+import '../providers/settings_provider.dart';
+import '../providers/theme_provider.dart';
+import '../services/quran_service.dart';
+import 'quran_screen.dart';
+
+/// Opens the reading settings from the bottom of the screen: a preview of
+/// [ayah], then the mode, the text size and the translation. Further
+/// settings for the Quran screens belong here too.
+Future<void> showQuranReadingSheet({
+  required BuildContext context,
+  required Ayah ayah,
+  required ValueChanged<bool> onPageMode,
+}) {
+  final appTheme = context.read<ThemeProvider>().theme;
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: appTheme.bg1,
+    barrierColor: Colors.black.withValues(alpha: 0.5),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(20),
+      ),
+    ),
+    builder: (context) => _QuranReadingSheet(
+      ayah: ayah,
+      onPageMode: onPageMode,
+    ),
+  );
+}
+
+class _QuranReadingSheet extends StatelessWidget {
+  final Ayah ayah;
+  final ValueChanged<bool> onPageMode;
+
+  const _QuranReadingSheet({
+    required this.ayah,
+    required this.onPageMode,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final appTheme = context.watch<ThemeProvider>().theme;
+    final settings = context.watch<SettingsProvider>();
+    final scale = settings.quranTextScale;
+    final pageMode = settings.quranPageMode;
+
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          AppSpacing.sm,
+          AppSpacing.lg,
+          AppSpacing.lg,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: appTheme.lineStrong,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              'Reading Settings',
+              style: GoogleFonts.inter(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: appTheme.text,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            _Preview(
+              appTheme: appTheme,
+              ayah: ayah,
+              scale: scale,
+              showTranslation: settings.quranTranslation && !pageMode,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            _Label(
+              appTheme: appTheme,
+              text: 'MODE',
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    pageMode
+                        ? 'Mushaf pages, turned right to left'
+                        : 'One ayah per row, with translation',
+                    style: GoogleFonts.inter(
+                      fontSize: 13,
+                      color: appTheme.textDim,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                QuranModeToggle(
+                  appTheme: appTheme,
+                  labels: const ['Ayah', 'Page'],
+                  selected: pageMode ? 1 : 0,
+                  onSelect: (index) => onPageMode(index == 1),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            Row(
+              children: [
+                Expanded(
+                  child: _Label(
+                    appTheme: appTheme,
+                    text: 'TEXT SIZE',
+                  ),
+                ),
+                Text(
+                  '${(scale * 100).round()}%',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: appTheme.accent,
+                  ),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                _SizeIcon(
+                  appTheme: appTheme,
+                  size: 13,
+                ),
+                Expanded(
+                  child: SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      activeTrackColor: appTheme.accent,
+                      inactiveTrackColor: appTheme.bg3,
+                      thumbColor: appTheme.accent,
+                      overlayColor: appTheme.accent.withValues(alpha: 0.15),
+                      activeTickMarkColor: appTheme.bg1.withValues(alpha: 0.6),
+                      inactiveTickMarkColor: appTheme.textMute.withValues(alpha: 0.5),
+                      trackHeight: 3,
+                    ),
+                    child: Slider(
+                      value: scale,
+                      min: SettingsProvider.quranTextScaleMin,
+                      max: SettingsProvider.quranTextScaleMax,
+                      divisions: 8,
+                      semanticFormatterCallback: (value) => '${(value * 100).round()}%',
+                      onChanged: settings.updateQuranTextScale,
+                    ),
+                  ),
+                ),
+                _SizeIcon(
+                  appTheme: appTheme,
+                  size: 20,
+                ),
+              ],
+            ),
+            if (pageMode)
+              Text(
+                'Each page fits the screen at 100%. Larger sizes scroll down the page.',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  height: 1.5,
+                  color: appTheme.textMute,
+                ),
+              ),
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Show Translation',
+                        style: GoogleFonts.inter(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: appTheme.text,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Indonesian, in Ayah mode',
+                        style: GoogleFonts.inter(
+                          fontSize: 12,
+                          color: appTheme.textMute,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Switch(
+                  value: settings.quranTranslation,
+                  onChanged: settings.updateQuranTranslation,
+                  trackColor: WidgetStateProperty.resolveWith(
+                    (states) => states.contains(WidgetState.selected)
+                        ? appTheme.accent.withValues(alpha: 0.4)
+                        : appTheme.bg3,
+                  ),
+                  thumbColor: WidgetStateProperty.all(Colors.white),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The ayah being read, at the chosen size, so a change shows at once.
+class _Preview extends StatelessWidget {
+  final AppTheme appTheme;
+  final Ayah ayah;
+  final double scale;
+  final bool showTranslation;
+
+  const _Preview({
+    required this.appTheme,
+    required this.ayah,
+    required this.scale,
+    required this.showTranslation,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: appTheme.bg0,
+        border: Border.all(
+          color: appTheme.line,
+        ),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'PREVIEW',
+            style: GoogleFonts.inter(
+              fontSize: 10,
+              fontWeight: FontWeight.w500,
+              color: appTheme.accentSoft,
+              letterSpacing: 1,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 150),
+            alignment: Alignment.topCenter,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  ayah.arabic,
+                  textAlign: TextAlign.right,
+                  textDirection: TextDirection.rtl,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: quranArabicFont,
+                    fontSize: quranAyahFont * scale,
+                    height: 2.1,
+                    color: appTheme.text,
+                  ),
+                ),
+                if (showTranslation)
+                  Text(
+                    ayah.translation,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: quranTranslationFont * scale,
+                      height: 1.6,
+                      color: appTheme.textDim,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Label extends StatelessWidget {
+  final AppTheme appTheme;
+  final String text;
+
+  const _Label({
+    required this.appTheme,
+    required this.text,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text,
+      style: GoogleFonts.inter(
+        fontSize: 11,
+        fontWeight: FontWeight.w500,
+        color: appTheme.textMute,
+        letterSpacing: 1,
+      ),
+    );
+  }
+}
+
+/// The small and large "A" at the ends of the size slider.
+class _SizeIcon extends StatelessWidget {
+  final AppTheme appTheme;
+  final double size;
+
+  const _SizeIcon({
+    required this.appTheme,
+    required this.size,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 24,
+      child: Text(
+        'A',
+        textAlign: TextAlign.center,
+        style: GoogleFonts.inter(
+          fontSize: size,
+          fontWeight: FontWeight.w600,
+          color: appTheme.textMute,
+        ),
+      ),
+    );
+  }
+}

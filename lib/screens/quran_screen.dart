@@ -10,6 +10,11 @@ import 'quran_reader_screen.dart';
 
 const quranArabicFont = 'AmiriQuran';
 
+/// Default sizes of an ayah and its translation in the reader; the text
+/// size setting scales both.
+const quranAyahFont = 26.0;
+const quranTranslationFont = 13.0;
+
 /// The Quran tab: where reading continues, then the surahs or the 30 juz.
 class QuranScreen extends StatefulWidget {
   const QuranScreen({super.key});

@@ -525,14 +525,32 @@ void main() {
     final translation = quran.surahs[1].ayahs[141].translation;
     expect(find.text('·  JUZ 2'), findsOneWidget);
     expect(find.text(translation), findsOneWidget);
-    settings.updateQuranTranslation(false);
-    await tester.pump();
+
+    // The reading settings open from the bottom, with a preview.
+    await tester.tap(find.byTooltip('Reading settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('PREVIEW'), findsOneWidget);
+    expect(find.text('100%'), findsOneWidget);
+    expect(find.text(translation), findsNWidgets(2));
+
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(settings.quranTranslation, isFalse);
     expect(find.text(translation), findsNothing);
+
+    await tester.drag(find.byType(Slider), const Offset(400, 0));
+    await tester.pumpAndSettle();
+    expect(settings.quranTextScale, 1.6);
+    expect(find.text('160%'), findsOneWidget);
+    settings.updateQuranTextScale(1);
 
     // Page mode opens the mushaf page that holds the same ayah.
     await tester.tap(find.text('Page'));
     await tester.pumpAndSettle();
     expect(settings.quranPageMode, isTrue);
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pumpAndSettle();
+    expect(find.text('PREVIEW'), findsNothing);
     expect(find.text('22'), findsOneWidget);
     expect(find.textContaining('\u06dd\u0661\u0664\u0662', findRichText: true), findsOneWidget);
 
