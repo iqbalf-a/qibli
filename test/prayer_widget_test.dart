@@ -37,6 +37,7 @@ void main() {
         data.asr!.millisecondsSinceEpoch,
         data.maghrib!.millisecondsSinceEpoch,
         data.isha!.millisecondsSinceEpoch,
+        data.sunrise!.millisecondsSinceEpoch,
       ]);
     }
   });

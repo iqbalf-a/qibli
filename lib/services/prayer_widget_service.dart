@@ -16,6 +16,9 @@ typedef WidgetLocation = ({
 
 /// Use the same calculator as Prayer, even when notifications are disabled.
 /// A year of local dates lets Android advance without starting Flutter or GPS.
+/// Each day lists Fajr, Dhuhr, Asr, Maghrib and Isha, then sunrise, which
+/// the widget uses to tell dawn from morning. Sunrise comes last so older
+/// widget code keeps reading the five prayers at the same positions.
 String buildWidgetSchedule(WidgetLocation input) {
   final days = <String, List<int?>>{};
   for (var offset = 0; offset <= 366; offset++) {
@@ -34,7 +37,8 @@ String buildWidgetSchedule(WidgetLocation input) {
         times.dhuhr,
         times.asr,
         times.maghrib,
-        times.isha
+        times.isha,
+        times.sunrise,
       ])
         time?.millisecondsSinceEpoch,
     ];

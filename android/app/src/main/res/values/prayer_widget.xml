@@ -6,7 +6,7 @@
     <string name="prayer_widget_description">Five daily prayers and the next prayer for your location</string>
     <string name="prayer_widget_empty">Tap to set up prayer times</string>
     <string name="prayer_widget_refresh">Tap to refresh prayer times</string>
-    <string name="prayer_widget_next">Next · %1$s  %2$s</string>
+    <string name="prayer_widget_next">%1$s · %2$s</string>
     <string name="prayer_widget_tomorrow">%1$s tomorrow · %2$s</string>
     <string name="widget_label_fajr">Fajr</string>
     <string name="widget_label_dhuhr">Dhuhr</string>
@@ -22,6 +22,9 @@
     </string-array>
     <color name="widget_accent">#9DEBDA</color>
     <color name="widget_text">#F5FAFA</color>
+    <!-- Keep in step with PrayerWidget.ArcGeometry: the label sits just
+         above the horizon line that the arc bitmap draws. -->
+    <dimen name="widget_next_bottom">20dp</dimen>
     <style name="WidgetCell">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_weight">1</item>
