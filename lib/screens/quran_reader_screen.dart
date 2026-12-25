@@ -521,6 +521,15 @@ String arabicDigits(int number) => String.fromCharCodes(
       number.toString().codeUnits.map((unit) => unit - 0x30 + 0x660),
     );
 
+/// A surah banner, or consecutive ayahs of one surah shown as one paragraph.
+typedef _PageBlock = ({Surah? banner, List<QuranPosition> ayahs});
+
+/// The largest and smallest Arabic size a page may use.
+const _maxPageFont = 24.0;
+const _minPageFont = 12.0;
+
+/// One mushaf page. The Arabic size is chosen so the whole page fits on
+/// screen and the page ends with its last ayah marker, as in print.
 class _MushafPage extends StatelessWidget {
   final Quran quran;
   final AppTheme appTheme;
@@ -532,35 +541,46 @@ class _MushafPage extends StatelessWidget {
     required this.page,
   });
 
-  @override
-  Widget build(BuildContext context) {
-    final ayahs = quran.ayahsOn(page);
-    final first = ayahs.first;
-    final blocks = <Widget>[];
+  List<_PageBlock> _blocks(List<QuranPosition> ayahs) {
+    final blocks = <_PageBlock>[];
     var run = <QuranPosition>[];
-
-    void flush() {
-      if (run.isEmpty) return;
-      blocks.add(_paragraph(run));
-      run = [];
-    }
-
     for (final position in ayahs) {
       if (position.ayah == 1) {
-        flush();
-        blocks.add(
-          _SurahBanner(
-            appTheme: appTheme,
-            surah: quran.surahOf(position),
-            bismillah: quran.surahs.first.ayahs.first.arabic,
-          ),
-        );
+        if (run.isNotEmpty) {
+          blocks.add((
+            banner: null,
+            ayahs: run,
+          ));
+        }
+        run = [];
+        blocks.add((
+          banner: quran.surahOf(position),
+          ayahs: const [],
+        ));
       }
       run.add(position);
     }
-    flush();
+    if (run.isNotEmpty) {
+      blocks.add((
+        banner: null,
+        ayahs: run,
+      ));
+    }
+    return blocks;
+  }
 
-    return SingleChildScrollView(
+  @override
+  Widget build(BuildContext context) {
+    final ayahs = quran.ayahsOn(page);
+    final blocks = _blocks(ayahs);
+    final layout = _PageLayout(
+      quran: quran,
+      appTheme: appTheme,
+      base: DefaultTextStyle.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    );
+
+    return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
         AppSpacing.xs,
@@ -588,7 +608,7 @@ class _MushafPage extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'JUZ ${juzOf(first)}',
+                  'JUZ ${juzOf(ayahs.first)}',
                   style: GoogleFonts.inter(
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
@@ -607,7 +627,37 @@ class _MushafPage extends StatelessWidget {
               ],
             ),
             const SizedBox(height: AppSpacing.sm),
-            ...blocks,
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final font = layout.fitFont(
+                    blocks,
+                    box.maxWidth,
+                    box.maxHeight,
+                  );
+                  final body = Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final block in blocks)
+                        if (block.banner case final surah?)
+                          layout.banner(surah, font)
+                        else
+                          layout.paragraph(block.ayahs, font),
+                    ],
+                  );
+                  // Only a very small screen or a large system text size
+                  // can still overflow; scroll then, rather than clip.
+                  return layout.height(blocks, font, box.maxWidth) > box.maxHeight
+                      ? SingleChildScrollView(
+                          child: body,
+                        )
+                      : Center(
+                          child: body,
+                        );
+                },
+              ),
+            ),
             const SizedBox(height: AppSpacing.sm),
             Center(
               child: Text(
@@ -624,67 +674,152 @@ class _MushafPage extends StatelessWidget {
       ),
     );
   }
+}
 
-  /// Consecutive ayahs of one surah as flowing text with ayah markers.
-  Widget _paragraph(List<QuranPosition> positions) {
-    return Text.rich(
-      TextSpan(
-        children: [
-          for (final position in positions) ...[
-            TextSpan(
-              text: '${quran.ayahAt(position).arabic} ',
-            ),
-            TextSpan(
-              text: '\u06dd${arabicDigits(position.ayah)} ',
-              style: TextStyle(
-                color: appTheme.accent,
-              ),
-            ),
-          ],
-        ],
-      ),
-      textAlign: TextAlign.justify,
-      textDirection: TextDirection.rtl,
-      style: TextStyle(
+/// Builds a page's banners and paragraphs at a given Arabic size, and
+/// measures them with the same styles, so the measured height is the
+/// height on screen.
+class _PageLayout {
+  final Quran quran;
+  final AppTheme appTheme;
+  final DefaultTextStyle base;
+  final TextScaler textScaler;
+
+  _PageLayout({
+    required this.quran,
+    required this.appTheme,
+    required this.base,
+    required this.textScaler,
+  });
+
+  static const _bannerPadding = AppSpacing.sm;
+  static const _bannerInset = 6.0;
+  static const _bannerBorder = 1.0;
+
+  String get _bismillah => quran.surahs.first.ayahs.first.arabic;
+
+  TextStyle _arabic(double size, Color color, [double? height]) {
+    return base.style.merge(
+      TextStyle(
         fontFamily: quranArabicFont,
-        fontSize: 23,
-        height: 2.05,
-        color: appTheme.text,
+        fontSize: size,
+        height: height,
+        color: color,
       ),
     );
   }
-}
 
-/// Where a surah begins on a page: its name, then the basmala.
-class _SurahBanner extends StatelessWidget {
-  final AppTheme appTheme;
-  final Surah surah;
-  final String bismillah;
+  TextSpan _paragraphSpan(List<QuranPosition> ayahs, double font) {
+    return TextSpan(
+      style: _arabic(font, appTheme.text, 1.95),
+      children: [
+        for (final position in ayahs) ...[
+          TextSpan(
+            text: '${quran.ayahAt(position).arabic} ',
+          ),
+          TextSpan(
+            text: '\u06dd${arabicDigits(position.ayah)} ',
+            style: TextStyle(
+              color: appTheme.accent,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
 
-  const _SurahBanner({
-    required this.appTheme,
-    required this.surah,
-    required this.bismillah,
-  });
+  bool _hasBismillah(Surah surah) => surah.number != 1 && surah.number != 9;
 
-  @override
-  Widget build(BuildContext context) {
-    final showBismillah = surah.number != 1 && surah.number != 9;
+  double _textHeight(InlineSpan span, double width, TextAlign align) {
+    final painter = TextPainter(
+      text: span,
+      textAlign: align,
+      textDirection: TextDirection.rtl,
+      textScaler: textScaler,
+      textHeightBehavior: base.textHeightBehavior,
+    )..layout(maxWidth: width);
+    final height = painter.height;
+    painter.dispose();
+    return height;
+  }
+
+  double height(List<_PageBlock> blocks, double font, double width) {
+    var total = 0.0;
+    for (final block in blocks) {
+      final surah = block.banner;
+      if (surah == null) {
+        total += _textHeight(
+          _paragraphSpan(block.ayahs, font),
+          width,
+          TextAlign.justify,
+        );
+        continue;
+      }
+      total += 2 * (_bannerPadding + _bannerInset + _bannerBorder);
+      total += _textHeight(
+        TextSpan(
+          text: surah.arabicName,
+          style: _arabic(font * 1.05, appTheme.accent),
+        ),
+        width,
+        TextAlign.center,
+      );
+      if (_hasBismillah(surah)) {
+        total += _bannerPadding;
+        total += _textHeight(
+          TextSpan(
+            text: _bismillah,
+            style: _arabic(font * 0.95, appTheme.text),
+          ),
+          width,
+          TextAlign.center,
+        );
+      }
+    }
+    return total;
+  }
+
+  /// The largest size, up to [_maxPageFont], at which the page fits.
+  double fitFont(List<_PageBlock> blocks, double width, double available) {
+    if (height(blocks, _maxPageFont, width) <= available) return _maxPageFont;
+    var low = _minPageFont;
+    var high = _maxPageFont;
+    for (var step = 0; step < 10; step++) {
+      final middle = (low + high) / 2;
+      if (height(blocks, middle, width) <= available) {
+        low = middle;
+      } else {
+        high = middle;
+      }
+    }
+    return low;
+  }
+
+  Widget paragraph(List<QuranPosition> ayahs, double font) {
+    return Text.rich(
+      _paragraphSpan(ayahs, font),
+      textAlign: TextAlign.justify,
+      textDirection: TextDirection.rtl,
+    );
+  }
+
+  Widget banner(Surah surah, double font) {
     return Padding(
       padding: const EdgeInsets.symmetric(
-        vertical: AppSpacing.sm,
+        vertical: _bannerPadding,
       ),
       child: Column(
         children: [
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(
-              vertical: 6,
+              vertical: _bannerInset,
             ),
             decoration: BoxDecoration(
               color: appTheme.accent.withValues(alpha: 0.08),
               border: Border.all(
                 color: appTheme.accent.withValues(alpha: 0.35),
+                width: _bannerBorder,
               ),
               borderRadius: BorderRadius.circular(8),
             ),
@@ -692,27 +827,19 @@ class _SurahBanner extends StatelessWidget {
               surah.arabicName,
               textAlign: TextAlign.center,
               textDirection: TextDirection.rtl,
-              style: TextStyle(
-                fontFamily: quranArabicFont,
-                fontSize: 24,
-                color: appTheme.accent,
-              ),
+              style: _arabic(font * 1.05, appTheme.accent),
             ),
           ),
-          if (showBismillah)
+          if (_hasBismillah(surah))
             Padding(
               padding: const EdgeInsets.only(
-                top: AppSpacing.sm,
+                top: _bannerPadding,
               ),
               child: Text(
-                bismillah,
+                _bismillah,
                 textAlign: TextAlign.center,
                 textDirection: TextDirection.rtl,
-                style: TextStyle(
-                  fontFamily: quranArabicFont,
-                  fontSize: 22,
-                  color: appTheme.text,
-                ),
+                style: _arabic(font * 0.95, appTheme.text),
               ),
             ),
         ],
