@@ -1,13 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../constants/theme.dart';
 import '../providers/settings_provider.dart';
-import '../providers/theme_provider.dart';
 import '../services/quran_service.dart';
 import '../services/tajweed.dart';
 import '../widgets/app_widgets.dart';
@@ -89,7 +89,7 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final appTheme = context.watch<ThemeProvider>().theme;
+    final appTheme = watchQuranReadingTheme(context);
     final pageMode = context.select<SettingsProvider, bool>(
       (settings) => settings.quranPageMode,
     );
@@ -103,36 +103,44 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
       (settings) => settings.quranTajweed,
     );
 
-    return Scaffold(
-      backgroundColor: appTheme.bg0,
-      body: SafeArea(
-        child: Column(
-          children: [
-            _buildHeader(appTheme),
-            Expanded(
-              child: pageMode
-                  ? _PageReader(
-                      key: ValueKey('page-${widget.quran.pageOf(_opened)}'),
-                      quran: widget.quran,
-                      appTheme: appTheme,
-                      initialPage: widget.quran.pageOf(_opened),
-                      textScale: textScale,
-                      tajweed: tajweed,
-                      onRead: _onRead,
-                    )
-                  : _AyahReader(
-                      key: ValueKey('ayah-${_opened.surah}-${_opened.ayah}'),
-                      quran: widget.quran,
-                      appTheme: appTheme,
-                      opened: _opened,
-                      showTranslation: showTranslation,
-                      textScale: textScale,
-                      tajweed: tajweed,
-                      onRead: _onRead,
-                      onOpenSurah: _openSurah,
-                    ),
-            ),
-          ],
+    // The reading theme may be light in a dark app, or the other way.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: appTheme.isDark ? Brightness.light : Brightness.dark,
+        statusBarBrightness: appTheme.isDark ? Brightness.dark : Brightness.light,
+      ),
+      child: Scaffold(
+        backgroundColor: appTheme.bg0,
+        body: SafeArea(
+          child: Column(
+            children: [
+              _buildHeader(appTheme),
+              Expanded(
+                child: pageMode
+                    ? _PageReader(
+                        key: ValueKey('page-${widget.quran.pageOf(_opened)}'),
+                        quran: widget.quran,
+                        appTheme: appTheme,
+                        initialPage: widget.quran.pageOf(_opened),
+                        textScale: textScale,
+                        tajweed: tajweed,
+                        onRead: _onRead,
+                      )
+                    : _AyahReader(
+                        key: ValueKey('ayah-${_opened.surah}-${_opened.ayah}'),
+                        quran: widget.quran,
+                        appTheme: appTheme,
+                        opened: _opened,
+                        showTranslation: showTranslation,
+                        textScale: textScale,
+                        tajweed: tajweed,
+                        onRead: _onRead,
+                        onOpenSurah: _openSurah,
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );

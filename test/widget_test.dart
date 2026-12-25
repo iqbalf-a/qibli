@@ -533,6 +533,14 @@ void main() {
     expect(find.text('100%'), findsOneWidget);
     expect(find.text(translation), findsNWidgets(2));
 
+    // The reader can take its own colors, apart from the app theme.
+    expect(settings.quranReadingTheme, 'app');
+    await tester.tap(find.text('Sepia'));
+    await tester.pumpAndSettle();
+    expect(settings.quranReadingTheme, 'sepia');
+    final reader = tester.widget<Scaffold>(find.byType(Scaffold).last);
+    expect(reader.backgroundColor, const Color(0xFFF4ECD8));
+
     // Tajweed colors are off until switched on, then explained.
     expect(find.text('Qalqalah'), findsNothing);
     await tester.tap(find.byType(Switch).first);
