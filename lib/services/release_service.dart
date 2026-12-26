@@ -14,10 +14,6 @@ class ReleaseService {
   static const _checkedKey = 'release_checked_at';
   static const _latestKey = 'release_latest_build';
 
-  /// How long a check's answer is reused. Short, so a new build is offered
-  /// within the hour; GitHub allows 60 unauthenticated requests an hour.
-  static const cacheFor = Duration(hours: 1);
-
   /// The workflow publishes build-N tags. Android's split APK versionCode
   /// includes a CPU-specific offset, so compare the original build numbers.
   static int? parseBuild(String body) {
@@ -56,7 +52,7 @@ class ReleaseService {
     final now = DateTime.now().millisecondsSinceEpoch;
     final age = now - (prefs.getInt(_checkedKey) ?? 0);
     final cached = prefs.getInt(_latestKey);
-    if (age >= 0 && age < cacheFor.inMilliseconds) {
+    if (age >= 0 && age < const Duration(days: 1).inMilliseconds) {
       return cached;
     }
 

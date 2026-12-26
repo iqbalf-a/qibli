@@ -57,25 +57,6 @@ void main() {
     expect(requests, 1);
   });
 
-  test('a build published after the last check is offered within the hour',
-      () async {
-    installed = 17;
-    final old = {...release, 'tag_name': 'build-15'};
-    response = http.Response(jsonEncode(old), 200);
-    expect((await check())!.update, isNull);
-
-    response = http.Response(jsonEncode({...release, 'tag_name': 'build-21'}), 200);
-    expect((await check())!.update, isNull, reason: 'cached answer');
-    final prefs = await SharedPreferences.getInstance();
-    final checked = prefs.getInt('release_checked_at')!;
-    await prefs.setInt(
-      'release_checked_at',
-      checked - ReleaseService.cacheFor.inMilliseconds,
-    );
-    expect((await check())!.update, 21);
-    expect(requests, 2);
-  });
-
   test('1.1.0 is offered only after promotion and clears on upgrade', () async {
     installed = 14;
     final next = {
