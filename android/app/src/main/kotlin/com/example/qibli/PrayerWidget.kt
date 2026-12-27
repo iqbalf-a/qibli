@@ -164,9 +164,11 @@ open class PrayerWidget : AppWidgetProvider() {
                 if (landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH
                 else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,
             )
-            val height = options.getInt(
-                if (landscape) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT
-                else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,
+            // Launchers do not all report the height they use. The smaller of
+            // the two is safe: the arc is drawn no taller than its space.
+            val height = min(
+                options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT),
+                options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT),
             )
             if (width <= 0 || height <= 0) return defaultSize(4)
             return width to height
@@ -299,9 +301,12 @@ open class PrayerWidget : AppWidgetProvider() {
          * next one is large and glowing, and the rest are rings.
          */
         private fun drawArc(context: Context, phase: Phase, widthDp: Int, heightDp: Int, arc: ArcState): Bitmap {
-            // Root padding is 8dp per side. Header and the two rows below take about 62dp.
+            // Root padding is 8dp per side and 6dp top and bottom; the times row
+            // has a 3dp margin. The header and two rows hold about 47dp of text
+            // at the default font size, and grow with the user's font scale.
             val w = max(widthDp - 16, 120).toFloat()
-            val h = (heightDp - 62).coerceIn(44, 90).toFloat()
+            val text = 47f * context.resources.configuration.fontScale
+            val h = (heightDp - 15 - text).coerceIn(44f, 90f)
             val scale = min(context.resources.displayMetrics.density, 3f)
             val bitmap = Bitmap.createBitmap((w * scale).toInt(), (h * scale).toInt(), Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)

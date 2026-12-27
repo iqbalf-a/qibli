@@ -40,12 +40,17 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:minHeight="44dp">
+        <!-- Scaled evenly, never stretched, so the dots stay round. The
+             bitmap's height is estimated low: it then spans the full width,
+             keeping each dot over its column, and sits on the bottom. -->
         <ImageView
             android:id="@+id/widget_arc"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:adjustViewBounds="true"
             android:importantForAccessibility="no"
-            android:scaleType="fitXY" />
+            android:scaleType="fitCenter" />
         <TextView
             android:id="@+id/widget_next"
             android:layout_width="match_parent"
