@@ -567,7 +567,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('PREVIEW'), findsNothing);
     expect(find.text('22'), findsOneWidget);
-    expect(find.text('\u0661\u0664\u0662'), findsOneWidget);
+    // Ayah markers are drawn, so find the page's last one by its label.
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is Semantics && widget.properties.label == 'Ayah 142',
+      ),
+      findsOneWidget,
+    );
 
     // Like a mushaf, the next page comes in from the left.
     await tester.fling(find.byType(PageView), const Offset(600, 0), 2000);

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
@@ -1174,28 +1175,19 @@ class _AyahMarker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final digits = arabicDigits(number);
     return Semantics(
       label: 'Ayah $number',
       child: SizedBox(
         width: size,
         height: size,
-        child: CustomPaint(
-          painter: _AyahRingPainter(
-            color: color,
-          ),
-          child: Center(
-            child: Text(
-              digits,
-              textDirection: TextDirection.rtl,
-              textScaler: TextScaler.noScaling,
-              maxLines: 1,
-              style: TextStyle(
-                fontFamily: quranArabicFont,
-                fontSize: size * (digits.length >= 3 ? 0.38 : 0.46),
-                height: 1,
-                color: color,
-              ),
+        // The line's Row aligns the marker by the digits' baseline.
+        child: _KnownBaseline(
+          baseline: size / 2 + _AyahRingPainter.digitCentre * _AyahRingPainter.digitSize(number, size),
+          child: CustomPaint(
+            size: Size.square(size),
+            painter: _AyahRingPainter(
+              digits: arabicDigits(number),
+              color: color,
             ),
           ),
         ),
@@ -1205,9 +1197,18 @@ class _AyahMarker extends StatelessWidget {
 }
 
 class _AyahRingPainter extends CustomPainter {
+  /// The middle of AmiriQuran's Arabic digits, above the baseline, as a
+  /// share of the font size: their outlines run from -0.10 to 0.56 em.
+  static const digitCentre = 0.23;
+
+  static double digitSize(int number, double ring) =>
+      ring * (number >= 100 ? 0.4 : 0.48);
+
+  final String digits;
   final Color color;
 
   const _AyahRingPainter({
+    required this.digits,
     required this.color,
   });
 
@@ -1234,8 +1235,70 @@ class _AyahRingPainter extends CustomPainter {
         bead,
       );
     }
+
+    // The font's line box is far taller than its digits, to make room
+    // for vowel marks, so centre the digits by their outlines: put the
+    // baseline below the ring's centre by the digits' half height.
+    final font = digitSize(digits.length >= 3 ? 100 : 1, size.shortestSide);
+    final painter = TextPainter(
+      text: TextSpan(
+        text: digits,
+        style: TextStyle(
+          fontFamily: quranArabicFont,
+          fontSize: font,
+          color: color,
+        ),
+      ),
+      textDirection: TextDirection.rtl,
+    )..layout();
+    final baseline = painter.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+    painter.paint(
+      canvas,
+      Offset(
+        centre.dx - painter.width / 2,
+        centre.dy + digitCentre * font - baseline,
+      ),
+    );
+    painter.dispose();
   }
 
   @override
-  bool shouldRepaint(_AyahRingPainter oldDelegate) => oldDelegate.color != color;
+  bool shouldRepaint(_AyahRingPainter oldDelegate) =>
+      oldDelegate.digits != digits || oldDelegate.color != color;
+}
+
+/// Reports [baseline] as its child's baseline, for a child that paints
+/// its own text.
+class _KnownBaseline extends SingleChildRenderObjectWidget {
+  final double baseline;
+
+  const _KnownBaseline({
+    required this.baseline,
+    super.child,
+  });
+
+  @override
+  _RenderKnownBaseline createRenderObject(BuildContext context) {
+    return _RenderKnownBaseline(baseline);
+  }
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderKnownBaseline renderObject) {
+    renderObject.baseline = baseline;
+  }
+}
+
+class _RenderKnownBaseline extends RenderProxyBox {
+  _RenderKnownBaseline(this._baseline);
+
+  double _baseline;
+
+  set baseline(double value) {
+    if (value == _baseline) return;
+    _baseline = value;
+    markNeedsLayout();
+  }
+
+  @override
+  double? computeDistanceToActualBaseline(TextBaseline baseline) => _baseline;
 }
