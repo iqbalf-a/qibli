@@ -567,7 +567,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('PREVIEW'), findsNothing);
     expect(find.text('22'), findsOneWidget);
-    expect(find.textContaining('\u06dd\u0661\u0664\u0662', findRichText: true), findsOneWidget);
+    expect(find.text('\u0661\u0664\u0662'), findsOneWidget);
 
     // Like a mushaf, the next page comes in from the left.
     await tester.fling(find.byType(PageView), const Offset(600, 0), 2000);

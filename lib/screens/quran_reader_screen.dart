@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -816,8 +817,15 @@ class _PageLayout {
     return words;
   }
 
+  /// The space before an ayah marker, as a share of the font size.
+  static const _markerGap = 0.18;
+
+  /// An ayah marker's width, as a share of the font size: wider for
+  /// three digits.
+  static double _markerSize(int ayah) => ayah >= 100 ? 1.12 : 0.98;
+
+  /// The word's own letters; an ayah's marker is drawn beside them.
   TextSpan _wordSpan(_Word word, double font, [double stretch = 1]) {
-    final ayah = word.endsAyah;
     return TextSpan(
       // Keep the line's height when its words are resized.
       style: _arabic(font * stretch, appTheme.text, _lineHeight / stretch),
@@ -833,13 +841,39 @@ class _PageLayout {
           TextSpan(
             text: word.text,
           ),
-        if (ayah != null)
-          TextSpan(
-            text: ' \u06dd${arabicDigits(ayah)}',
-            style: TextStyle(
-              color: appTheme.accent,
-            ),
-          ),
+      ],
+    );
+  }
+
+  /// A word as laid out on a line: its letters, then the ayah's marker
+  /// if the ayah ends with it.
+  Widget _wordWidget(_Word word, double font, double stretch) {
+    final text = Text.rich(
+      _wordSpan(word, font, stretch),
+      textDirection: TextDirection.rtl,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.visible,
+    );
+    final ayah = word.endsAyah;
+    if (ayah == null) return text;
+    final size = textScaler.scale(font * stretch);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      textDirection: TextDirection.rtl,
+      // The number sits on the line's baseline, as in a printed mushaf.
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        text,
+        SizedBox(
+          width: size * _markerGap,
+        ),
+        _AyahMarker(
+          number: ayah,
+          size: size * _markerSize(ayah),
+          color: appTheme.accent,
+        ),
       ],
     );
   }
@@ -857,8 +891,7 @@ class _PageLayout {
   double _scaled(double font) => textScaler.scale(font) / _referenceFont;
 
   double _wordWidth(_Word word, double font) {
-    final key = '${word.text}|${word.endsAyah}';
-    final width = _widths.putIfAbsent(key, () {
+    final width = _widths.putIfAbsent(word.text, () {
       final painter = _painter(
         _wordSpan(word, _referenceFont),
         TextAlign.start,
@@ -868,7 +901,9 @@ class _PageLayout {
       painter.dispose();
       return width;
     });
-    return width * _scaled(font);
+    final ayah = word.endsAyah;
+    final marker = ayah == null ? 0.0 : (_markerGap + _markerSize(ayah)) * _referenceFont;
+    return (width + marker) * _scaled(font);
   }
 
   double _lineHeightAt(double font) {
@@ -905,8 +940,7 @@ class _PageLayout {
     return ((width - gaps) / words).clamp(_minStretch, _maxStretch);
   }
 
-  /// A line's word size, rounded to a quarter point. The web renderer
-  /// drops some ayah markers at arbitrary fractional sizes.
+  /// A line's word size, rounded to a quarter point.
   double _lineFont(double font, double stretch) {
     final size = (font * stretch * 4).floorToDouble() / 4;
     return size < font * _minStretch ? font * _minStretch : size;
@@ -1068,12 +1102,10 @@ class _PageLayout {
               : MainAxisAlignment.center,
           children: [
             for (var i = start; i < end; i++)
-              Text.rich(
-                _wordSpan(words[i], font, stretch),
-                textDirection: TextDirection.rtl,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.visible,
+              _wordWidget(
+                words[i],
+                font,
+                stretch,
               ),
           ],
         ),
@@ -1125,4 +1157,85 @@ class _PageLayout {
       ),
     );
   }
+}
+
+/// The end of an ayah: a ring with the ayah's number, drawn rather than
+/// taken from the font, whose U+06DD marker some renderers leave out.
+class _AyahMarker extends StatelessWidget {
+  final int number;
+  final double size;
+  final Color color;
+
+  const _AyahMarker({
+    required this.number,
+    required this.size,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final digits = arabicDigits(number);
+    return Semantics(
+      label: 'Ayah $number',
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: CustomPaint(
+          painter: _AyahRingPainter(
+            color: color,
+          ),
+          child: Center(
+            child: Text(
+              digits,
+              textDirection: TextDirection.rtl,
+              textScaler: TextScaler.noScaling,
+              maxLines: 1,
+              style: TextStyle(
+                fontFamily: quranArabicFont,
+                fontSize: size * (digits.length >= 3 ? 0.38 : 0.46),
+                height: 1,
+                color: color,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AyahRingPainter extends CustomPainter {
+  final Color color;
+
+  const _AyahRingPainter({
+    required this.color,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final centre = size.center(Offset.zero);
+    final radius = size.shortestSide / 2;
+    final outer = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = radius * 0.11
+      ..color = color;
+    final inner = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = radius * 0.05
+      ..color = color.withValues(alpha: 0.6);
+    canvas.drawCircle(centre, radius * 0.9, outer);
+    canvas.drawCircle(centre, radius * 0.72, inner);
+    // Four small beads on the ring, as on a printed marker.
+    final bead = Paint()..color = color;
+    for (final angle in [0.0, pi / 2, pi, 3 * pi / 2]) {
+      canvas.drawCircle(
+        centre + Offset(cos(angle), sin(angle)) * radius * 0.9,
+        radius * 0.1,
+        bead,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_AyahRingPainter oldDelegate) => oldDelegate.color != color;
 }
