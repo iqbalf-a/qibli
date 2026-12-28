@@ -318,7 +318,8 @@ open class PrayerWidget : AppWidgetProvider() {
             // The arc's ends sit a little above its centre line, as in the icon.
             val rx = half / cos(Math.toRadians(14.0)).toFloat()
             val base = h - ArcGeometry.BASE_FROM_BOTTOM
-            val ry = max(h - 24f, 12f)
+            // Leave room above the top of the arc for the next prayer's glow.
+            val ry = max(base - ArcGeometry.GLOW_REACH - 1f, 12f)
             fun y(x: Float) = base - ry * sin(acos(((centre - x) / rx).toDouble())).toFloat()
             fun path(fromX: Float, toX: Float) = Path().apply {
                 val steps = 48
@@ -358,14 +359,14 @@ open class PrayerWidget : AppWidgetProvider() {
             val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = phase.accent
                 alpha = 90
-                maskFilter = BlurMaskFilter(4f, BlurMaskFilter.Blur.NORMAL)
+                maskFilter = BlurMaskFilter(ArcGeometry.GLOW_BLUR, BlurMaskFilter.Blur.NORMAL)
             }
             val accent = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = phase.accent }
             for ((index, x) in columns.withIndex()) {
                 val dotY = y(x)
                 when {
                     index == arc.next -> {
-                        canvas.drawCircle(x, dotY, 15f, glow)
+                        canvas.drawCircle(x, dotY, ArcGeometry.GLOW_RADIUS, glow)
                         canvas.drawCircle(x, dotY, 8.5f, accent)
                     }
                     arc.passed[index] -> canvas.drawCircle(x, dotY, 5f, fill)
@@ -379,6 +380,11 @@ open class PrayerWidget : AppWidgetProvider() {
     /** Must match @dimen/widget_next_bottom, which places the label above the horizon. */
     private object ArcGeometry {
         const val BASE_FROM_BOTTOM = 14f
+
+        /** The next prayer's glow, and how far it reaches from the dot's centre. */
+        const val GLOW_RADIUS = 15f
+        const val GLOW_BLUR = 4f
+        const val GLOW_REACH = GLOW_RADIUS + GLOW_BLUR
     }
 
     /** Widget colours through the day, from night blue to sunset red-orange. */
